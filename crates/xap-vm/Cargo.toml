@@ -1,0 +1,5 @@
+[package]
+name = "xap-vm"
+version.workspace = true
+edition.workspace = true
+description = "Stack-based virtual machine, .xvm binary bytecode codec, and .xasm disassembler"

@@ -8,7 +8,7 @@
 //! 3. Implement its IR emission helper using `FnCtx` (use `ctx.alloc_temp()`
 //!    if an argument expression must not be evaluated twice).
 
-use crate::ir::{BinOp, Op};
+use xap_ir::{BinOp, Op};
 
 use super::ast::Expr;
 use super::lower::FnCtx;

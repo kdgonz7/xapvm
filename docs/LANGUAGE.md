@@ -80,6 +80,6 @@ Built-in functions cannot be redefined by user `fn` declarations:
 
 ### Adding a Built-in Function
 
-1. Add the function name to `BUILTINS` in [src/lang/builtins.rs](../src/lang/builtins.rs) so `lower.rs` reserves it and routes calls to it.
-2. Add a match arm in `lower_builtin` inside `src/lang/builtins.rs` emitting IR ops via `FnCtx` (use `ctx.alloc_temp()` if arguments must only be evaluated once, and respect `in_expr_pos` for void built-ins).
-3. See [src/lang/lower.rs](../src/lang/lower.rs) where `Stmt::Expr(Expr::Call(...))` and `Expr::Call(...)` invoke `builtins::lower_builtin`.
+1. Add the function name to `BUILTINS` in [crates/xap-lang/src/builtins.rs](../crates/xap-lang/src/builtins.rs) so `lower.rs` reserves it and routes calls to it.
+2. Add a match arm in `lower_builtin` inside `crates/xap-lang/src/builtins.rs` emitting IR ops via `FnCtx` (use `ctx.alloc_temp()` if arguments must only be evaluated once, and respect `in_expr_pos` for void built-ins).
+3. See [crates/xap-lang/src/lower.rs](../crates/xap-lang/src/lower.rs) where `Stmt::Expr(Expr::Call(...))` and `Expr::Call(...)` invoke `builtins::lower_builtin`.

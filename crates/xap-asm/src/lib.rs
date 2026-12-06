@@ -1,9 +1,9 @@
-//! Two-pass assembler for `.xasm` text into [`crate::vm::Program`].
+//! Two-pass assembler for `.xasm` text into [`xap_vm::Program`].
 
 use std::collections::HashMap;
 use std::fmt;
 
-use crate::vm::{Instr, Program, DEFAULT_CALL_DEPTH, DEFAULT_MEM_SIZE};
+use xap_vm::{Instr, Program, DEFAULT_CALL_DEPTH, DEFAULT_MEM_SIZE};
 
 /// Error returned by [`assemble`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -486,7 +486,7 @@ pub fn assemble(src: &str) -> Result<Program, AsmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vm::{disasm::disassemble, Vm};
+    use xap_vm::{disasm::disassemble, Vm};
 
     #[test]
     fn assemble_labels_and_crlf() {

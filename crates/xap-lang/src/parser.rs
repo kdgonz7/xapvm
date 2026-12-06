@@ -386,7 +386,7 @@ pub fn parse(tokens: &[Token]) -> Result<SourceFile, CompileError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::lexer::lex;
+    use crate::lexer::lex;
 
     #[test]
     fn parses_attrs_globals_functions_and_builtin_calls() {

@@ -43,7 +43,7 @@ Putting a `Function` macro before a `File` macro (e.g., `#[trace]` above `#[cons
 
 ## The `Macro` Trait & `MacroContext` API
 
-Macros implement `Macro` (or use `MacroFn`) in `src/lang/macros.rs`:
+Macros implement `Macro` (or use `MacroFn`) in `crates/xap-lang/src/macros.rs`:
 
 ```rust
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,7 +75,7 @@ Inside `apply`, `MacroContext` provides:
 
 ## Step-by-Step: Adding a Built-in Macro
 
-1. Open [src/lang/builtin_macros.rs](../src/lang/builtin_macros.rs).
+1. Open [crates/xap-lang/src/builtin_macros.rs](../crates/xap-lang/src/builtin_macros.rs).
 2. Write a function matching `MacroFn`:
    ```rust
    /// Built-in `#[warn_if_empty]` function macro: warns if a function body is empty.
@@ -93,7 +93,7 @@ Inside `apply`, `MacroContext` provides:
        Ok(())
    }
    ```
-3. Register it in `register_builtins` inside [src/lang/builtin_macros.rs](../src/lang/builtin_macros.rs):
+3. Register it in `register_builtins` inside [crates/xap-lang/src/builtin_macros.rs](../crates/xap-lang/src/builtin_macros.rs):
    ```rust
    reg.register_fn("warn_if_empty", MacroTarget::Function, macro_warn_if_empty);
    ```
@@ -105,7 +105,7 @@ You can extend a `Compiler` instance externally via `compiler.macros_mut()`:
 - `compiler.macros_mut().register(Box::new(MyMacro))` for struct-based macros implementing `Macro`.
 - `compiler.macros_mut().register_fn("banner", MacroTarget::Function, my_fn)` for function-pointer macros.
 
-See [examples/custom_macro.rs](../examples/custom_macro.rs) for a complete runnable example defining both a `File` macro (`#[version(3)]`) and a `Function` macro (`#[banner("...")]`). Run it with:
+See [crates/xap-cli/examples/custom_macro.rs](../crates/xap-cli/examples/custom_macro.rs) for a complete runnable example defining both a `File` macro (`#[version(3)]`) and a `Function` macro (`#[banner("...")]`). Run it with:
 
 ```sh
 cargo run --example custom_macro

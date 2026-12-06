@@ -1,8 +1,8 @@
-//! Lowering from macro-processed Xap [`Program`] AST to target-independent [`crate::ir::Module`].
+//! Lowering from macro-processed Xap [`Program`] AST to target-independent [`xap_ir::Module`].
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::ir::{self, LabelId, Op, StrId, UnOp};
+use xap_ir::{self as ir, LabelId, Op, StrId, UnOp};
 
 use super::ast::{Expr, FnDecl, GlobalDecl, Program, Stmt};
 use super::builtins;
@@ -508,9 +508,9 @@ pub fn lower(
 
 #[cfg(test)]
 mod tests {
-    use crate::backend::{Backend, XvmBackend};
-    use crate::lang::{Compiler, MemoryLoader};
-    use crate::vm::{Vm, VmError};
+    use crate::{Compiler, MemoryLoader};
+    use xap_backend::{Backend, XvmBackend};
+    use xap_vm::{Vm, VmError};
 
     fn run_xap(src: &str) -> (String, Vec<String>) {
         let out = Compiler::new().compile(src).unwrap();

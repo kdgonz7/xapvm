@@ -1,0 +1,8 @@
+[package]
+name = "xap-asm"
+version.workspace = true
+edition.workspace = true
+description = "Two-pass assembler for .xasm assembly text into xap-vm Programs"
+
+[dependencies]
+xap-vm = { path = "../xap-vm" }

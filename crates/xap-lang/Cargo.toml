@@ -1,0 +1,12 @@
+[package]
+name = "xap-lang"
+version.workspace = true
+edition.workspace = true
+description = "Xap programming language frontend: lexer, parser, AST, macros, built-ins, and IR lowering"
+
+[dependencies]
+xap-ir = { path = "../xap-ir" }
+
+[dev-dependencies]
+xap-vm = { path = "../xap-vm" }
+xap-backend = { path = "../xap-backend" }

@@ -2,8 +2,8 @@
 
 use std::fmt::Write as _;
 
-use crate::ir::{self, BinOp, Op, UnOp};
-use crate::vm::disasm::escape_bytes;
+use xap_ir::{self as ir, BinOp, Op, UnOp};
+use xap_vm::disasm::escape_bytes;
 
 use super::{Backend, GenError};
 

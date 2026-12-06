@@ -1,0 +1,20 @@
+[package]
+name = "xap-cli"
+version.workspace = true
+edition.workspace = true
+description = "CLI runner/compiler (`xapvm`) and umbrella facade library re-exporting all Xap crates"
+
+[lib]
+name = "xapvm"
+path = "src/lib.rs"
+
+[[bin]]
+name = "xapvm"
+path = "src/main.rs"
+
+[dependencies]
+xap-ir = { path = "../xap-ir" }
+xap-vm = { path = "../xap-vm" }
+xap-asm = { path = "../xap-asm" }
+xap-backend = { path = "../xap-backend" }
+xap-lang = { path = "../xap-lang" }

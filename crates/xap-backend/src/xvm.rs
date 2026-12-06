@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use crate::ir::{self, BinOp, LabelId, Op, UnOp};
-use crate::vm::{bytecode, Instr, Program, DEFAULT_CALL_DEPTH, DEFAULT_MEM_SIZE};
+use xap_ir::{self as ir, BinOp, LabelId, Op, UnOp};
+use xap_vm::{bytecode, Instr, Program, DEFAULT_CALL_DEPTH, DEFAULT_MEM_SIZE};
 
 use super::{Backend, GenError};
 

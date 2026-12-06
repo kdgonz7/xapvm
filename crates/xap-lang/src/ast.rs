@@ -1,11 +1,11 @@
 //! Abstract Syntax Tree definitions for the Xap language.
 //!
-//! All fields are `pub` so custom [`crate::lang::Macro`] implementations can
+//! All fields are `pub` so custom [`crate::Macro`] implementations can
 //! inspect and transform programs directly.
 
 use std::collections::BTreeMap;
 
-pub use crate::ir::{BinOp, UnOp};
+pub use xap_ir::{BinOp, UnOp};
 
 use super::Span;
 

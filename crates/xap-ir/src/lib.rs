@@ -1,7 +1,7 @@
 //! Target-independent Intermediate Representation (IR).
 //!
 //! This module defines the contract between language frontends and code-generation
-//! [`crate::backend::Backend`] implementations.
+//! `Backend` implementations.
 
 use std::collections::{HashMap, HashSet};
 

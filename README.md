@@ -1,14 +1,38 @@
 # xapvm
 
-A self-contained, zero-dependency Rust stack virtual machine, two-pass assembler, target-independent IR, context-independent backend trait, and the **Xap** programming language with top-of-file and function `#[name(args)]` macros.
+A self-contained, zero-dependency Rust workspace implementing a stack virtual machine, two-pass assembler, target-independent IR, context-independent backend trait, and the **Xap** programming language with top-of-file and function `#[name(args)]` macros.
+
+## Workspace Crates
+
+| Crate | Purpose | Internal Deps | Docs |
+|---|---|---|---|
+| `xap-ir` | Target-independent IR (`Module`, `Function`, `Op`) and structural validator | — | [crates/xap-ir/README.md](crates/xap-ir/README.md) |
+| `xap-vm` | Stack VM (31 instructions), `.xvm` v1/v2 bytecode codec, `.xasm` disassembler | — | [crates/xap-vm/README.md](crates/xap-vm/README.md) |
+| `xap-asm` | Two-pass `.xasm` assembler | `xap-vm` | [crates/xap-asm/README.md](crates/xap-asm/README.md) |
+| `xap-backend` | Context-independent `Backend` trait, `XvmBackend`, `XasmBackend` | `xap-ir`, `xap-vm` | [crates/xap-backend/README.md](crates/xap-backend/README.md) |
+| `xap-lang` | Xap lexer, parser, AST, file/function macros, built-ins, IR lowering | `xap-ir` | [crates/xap-lang/README.md](crates/xap-lang/README.md) |
+| `xap-cli` (`xapvm`) | CLI binary, `xapvm` facade library, examples, integration tests | all 5 crates | [crates/xap-cli/README.md](crates/xap-cli/README.md) |
+
+```mermaid
+flowchart TD
+    CLI["xap-cli (xapvm)"] --> LANG["xap-lang"]
+    CLI --> BACKEND["xap-backend"]
+    CLI --> ASM["xap-asm"]
+    CLI --> VM["xap-vm"]
+    CLI --> IR["xap-ir"]
+    LANG --> IR
+    BACKEND --> IR
+    BACKEND --> VM
+    ASM --> VM
+```
 
 ## Features
 
-- **Small & mighty stack VM** (`src/vm`): 31 instructions over 64-bit signed integers (`i64`) and configurable linear byte memory (default 65,536 bytes) and call stack depth (default 1,024 frames), supporting labeled jumps, comparisons, recursive call frames, global variables, local/global references, byte load/store, and string/integer output.
-- **Two-pass assembler & disassembler** (`src/asm.rs`, `src/vm/disasm.rs`): `.xasm` assembly with `.data` string literals, `.code`, `.entry`, `.memory`, `.stack`, symbolic labels, and `pushs` pseudo-op.
-- **Binary bytecode** (`src/vm/bytecode.rs`): `.xvm` v2 format with `XVM` magic header, memory/stack limits, data segment, and little-endian instruction encoding (with backward-compatible v1 decoding).
-- **Xap language with built-ins & AST macros** (`src/lang`): top-level `let` globals, functions with pass-by-reference parameters, recursion, locals, `if`/`else`, `while`, short-circuit `&&`/`||`, built-in functions (`print`, `println`, `assert`, `max`, `min`), top-of-file macros (`include`, `const`, `entry`, `target`, `memory`, `stack`, `feature`), and function macros (`trace`, `deprecated`).
-- **Context-independent backend interface** (`src/ir.rs`, `src/backend`): frontends compile to a portable `ir::Module`; backends implement `Backend::generate(&self, &ir::Module)` without access to lexer, parser, AST, or macro state—making it straightforward to target older or custom bytecode formats.
+- **Small & mighty stack VM** (`crates/xap-vm`): 31 instructions over 64-bit signed integers (`i64`) and configurable linear byte memory (default 65,536 bytes) and call stack depth (default 1,024 frames), supporting labeled jumps, comparisons, recursive call frames, global variables, local/global references, byte load/store, and string/integer output.
+- **Two-pass assembler & disassembler** (`crates/xap-asm`, `crates/xap-vm/src/disasm.rs`): `.xasm` assembly with `.data` string literals, `.code`, `.entry`, `.memory`, `.stack`, symbolic labels, and `pushs` pseudo-op.
+- **Binary bytecode** (`crates/xap-vm/src/bytecode.rs`): `.xvm` v2 format with `XVM` magic header, memory/stack limits, data segment, and little-endian instruction encoding (with backward-compatible v1 decoding).
+- **Xap language with built-ins & AST macros** (`crates/xap-lang`): top-level `let` globals, functions with pass-by-reference parameters, recursion, locals, `if`/`else`, `while`, short-circuit `&&`/`||`, built-in functions (`print`, `println`, `assert`, `max`, `min`), top-of-file macros (`include`, `const`, `entry`, `target`, `memory`, `stack`, `feature`), and function macros (`trace`, `deprecated`).
+- **Context-independent backend interface** (`crates/xap-ir`, `crates/xap-backend`): frontends compile to a portable `ir::Module`; backends implement `Backend::generate(&self, &ir::Module)` without access to lexer, parser, AST, or macro state—making it straightforward to target older or custom bytecode formats.
 
 ## Architecture Pipeline
 
@@ -28,24 +52,25 @@ flowchart LR
 ## Quick Start
 
 ```sh
-cargo build
-cargo test
+cargo build --workspace
+cargo test --workspace
 
 # Run Xap or assembly programs directly
-cargo run -- run programs/macros.xap
-cargo run -- run programs/fib.xap
-cargo run -- run programs/factorial.xasm
+cargo run -- run programs/xap/globals_and_refs.xap
+cargo run -- run programs/xap/macros.xap
+cargo run -- run programs/xap/fib.xap
+cargo run -- run programs/xasm/factorial.xasm
 
 # Compile Xap to .xvm bytecode or .xasm assembly
-cargo run -- build programs/fizzbuzz.xap -o target/fb.xvm
+cargo run -- build programs/xap/fizzbuzz.xap -o target/fb.xvm
 cargo run -- run target/fb.xvm
 cargo run -- disasm target/fb.xvm
 
-cargo run -- build programs/macros.xap -o target/m.xasm --target xasm
+cargo run -- build programs/xap/macros.xap -o target/m.xasm --target xasm
 cargo run -- run target/m.xasm
 
 # Assemble standalone .xasm to .xvm
-cargo run -- asm programs/hello.xasm -o target/hello.xvm
+cargo run -- asm programs/xasm/hello.xasm -o target/hello.xvm
 
 # Run Cargo examples for custom macros & legacy bytecode backends
 cargo run --example custom_macro

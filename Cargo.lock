@@ -3,5 +3,44 @@
 version = 4
 
 [[package]]
-name = "xapvm"
+name = "xap-asm"
+version = "0.1.0"
+dependencies = [
+ "xap-vm",
+]
+
+[[package]]
+name = "xap-backend"
+version = "0.1.0"
+dependencies = [
+ "xap-ir",
+ "xap-vm",
+]
+
+[[package]]
+name = "xap-cli"
+version = "0.1.0"
+dependencies = [
+ "xap-asm",
+ "xap-backend",
+ "xap-ir",
+ "xap-lang",
+ "xap-vm",
+]
+
+[[package]]
+name = "xap-ir"
+version = "0.1.0"
+
+[[package]]
+name = "xap-lang"
+version = "0.1.0"
+dependencies = [
+ "xap-backend",
+ "xap-ir",
+ "xap-vm",
+]
+
+[[package]]
+name = "xap-vm"
 version = "0.1.0"

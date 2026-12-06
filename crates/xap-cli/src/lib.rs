@@ -1,12 +1,11 @@
-//! `xapvm` — a small stack-based VM, assembler, target-independent IR,
-//! context-independent backend trait, and the Xap language with top-of-file
-//! and function `#[name(args)]` macros.
+//! `xapvm` — umbrella facade library re-exporting all Xap workspace crates
+//! (`xap-ir`, `xap-vm`, `xap-asm`, `xap-backend`, `xap-lang`).
 
-pub mod asm;
-pub mod backend;
-pub mod ir;
-pub mod lang;
-pub mod vm;
+pub use xap_asm as asm;
+pub use xap_backend as backend;
+pub use xap_ir as ir;
+pub use xap_lang as lang;
+pub use xap_vm as vm;
 
 use std::error::Error;
 use std::io::Write;

@@ -1,5 +1,5 @@
 //! The Xap programming language: lexer, parser, top-of-file & function
-//! `#[name(args)]` macros, built-in functions, and lowering to [`crate::ir::Module`].
+//! `#[name(args)]` macros, built-in functions, and lowering to [`xap_ir::Module`].
 
 pub mod ast;
 pub mod builtin_macros;
@@ -14,7 +14,7 @@ pub mod parser;
 use std::collections::BTreeSet;
 use std::fmt;
 
-use crate::ir;
+use xap_ir as ir;
 
 pub use loader::{FsLoader, MemoryLoader, SourceLoader};
 pub use macros::{Macro, MacroContext, MacroFn, MacroRegistry, MacroTarget};

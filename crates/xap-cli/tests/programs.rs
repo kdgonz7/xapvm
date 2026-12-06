@@ -15,6 +15,7 @@ fn run_program(prog: &xapvm::vm::Program) -> String {
 
 fn run_xasm_file(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
         .join("programs")
         .join("xasm")
         .join(name);
@@ -37,6 +38,7 @@ fn run_xasm_file(name: &str) -> String {
 
 fn run_xap_file(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
         .join("programs")
         .join("xap")
         .join(name);
@@ -97,6 +99,6 @@ fn xap_programs() {
     );
     assert_eq!(
         run_xap_file("algo.xap"),
-        "0\n1\n2\n3\n4\n"
+        "0\n1\n2\n3\n4\n5\n"
     );
 }

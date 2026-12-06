@@ -1,6 +1,6 @@
 # Backends & Supporting Legacy Bytecode Formats
 
-Xap compiles source code into a **target-independent Intermediate Representation** (`ir::Module` in `src/ir.rs`). Code generators implement the `Backend` trait in `src/backend/mod.rs`:
+Xap compiles source code into a **target-independent Intermediate Representation** (`ir::Module` in `crates/xap-ir/src/lib.rs`). Code generators implement the `Backend` trait in `crates/xap-backend/src/lib.rs`:
 
 ```rust
 pub trait Backend {
@@ -20,7 +20,7 @@ pub trait Backend {
 
 Because the backend depends solely on `ir::Module`, you can plug in new targets or older bytecode formats without touching the language frontend.
 
-## The IR Contract (`src/ir.rs`)
+## The IR Contract (`crates/xap-ir/src/lib.rs`)
 
 An `ir::Module` contains:
 
@@ -42,7 +42,7 @@ To support an older bytecode format you've previously built:
 2. **Validate the IR**: call `module.validate().map_err(GenError)?;`.
 3. **Adapt the string strategy**:
    - If your format has a `.data` segment (like `XvmBackend`), concatenate `module.strings`, record `(addr, len)` per `StrId`, and emit address/length pushes.
-   - If your format embeds strings inline in instructions, emit the string bytes directly when lowering `Op::PrintStr(id)` (see `examples/legacy_backend.rs`).
+   - If your format embeds strings inline in instructions, emit the string bytes directly when lowering `Op::PrintStr(id)` (see `crates/xap-cli/examples/legacy_backend.rs`).
 4. **Lower missing IR operations** to sequences your old VM understands. Common decompositions:
    - `BinOp::Gt` $\rightarrow$ `Swap`, `Lt`
    - `UnOp::Not` $\rightarrow$ `Push(0)`, `Eq`
@@ -58,7 +58,7 @@ To support an older bytecode format you've previously built:
 
 ### Complete Runnable Example
 
-See [examples/legacy_backend.rs](../examples/legacy_backend.rs), which implements `LegacyV0Backend` (a byte-addressed format with inline strings and no `Gt`, `Not`, or `Jnz` opcodes) alongside a small V0 interpreter and asserts identical output against `XvmBackend` + `Vm`:
+See [crates/xap-cli/examples/legacy_backend.rs](../crates/xap-cli/examples/legacy_backend.rs), which implements `LegacyV0Backend` (a byte-addressed format with inline strings and no `Gt`, `Not`, or `Jnz` opcodes) alongside a small V0 interpreter and asserts identical output against `XvmBackend` + `Vm`:
 
 ```sh
 cargo run --example legacy_backend
@@ -66,5 +66,5 @@ cargo run --example legacy_backend
 
 ## Wiring a New Target into the CLI or `.xvm` Decoder
 
-- **CLI `--target` (`src/main.rs`)**: add a match arm under `validate_target` and the `"build"` subcommand (e.g. `"v0" => fs::write(out_path, LegacyV0Backend.generate(&compiled.module)?)?`).
-- **Decoding older `.xvm` versions (`src/vm/bytecode.rs`)**: `decode` reads the 4th byte (`version`) and matches on it. `1 => decode_v1(&mut r)` is already implemented as a working legacy decoder branch alongside `VERSION => decode_v2(&mut r)`—filling in `DEFAULT_MEM_SIZE` and `DEFAULT_CALL_DEPTH` for v1 files that lack those header fields.
+- **CLI `--target` (`crates/xap-cli/src/main.rs`)**: add a match arm under `validate_target` and the `"build"` subcommand (e.g. `"v0" => fs::write(out_path, LegacyV0Backend.generate(&compiled.module)?)?`).
+- **Decoding older `.xvm` versions (`crates/xap-vm/src/bytecode.rs`)**: `decode` reads the 4th byte (`version`) and matches on it. `1 => decode_v1(&mut r)` is already implemented as a working legacy decoder branch alongside `VERSION => decode_v2(&mut r)`—filling in `DEFAULT_MEM_SIZE` and `DEFAULT_CALL_DEPTH` for v1 files that lack those header fields.

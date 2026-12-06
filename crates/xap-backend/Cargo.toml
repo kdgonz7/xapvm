@@ -1,0 +1,9 @@
+[package]
+name = "xap-backend"
+version.workspace = true
+edition.workspace = true
+description = "Context-independent Backend trait and built-in XvmBackend / XasmBackend code generators"
+
+[dependencies]
+xap-ir = { path = "../xap-ir" }
+xap-vm = { path = "../xap-vm" }

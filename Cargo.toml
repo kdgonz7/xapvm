@@ -1,13 +1,7 @@
-[package]
-name = "xapvm"
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
-description = "A small stack-based VM, assembler, IR, context-independent backend trait, and the Xap programming language"
-
-[lib]
-name = "xapvm"
-path = "src/lib.rs"
-
-[[bin]]
-name = "xapvm"
-path = "src/main.rs"

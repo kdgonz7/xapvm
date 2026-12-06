@@ -1,0 +1,5 @@
+[package]
+name = "xap-ir"
+version.workspace = true
+edition.workspace = true
+description = "Target-independent intermediate representation (IR) and structural validator for Xap"

@@ -1,6 +1,6 @@
 //! Context-independent code generation backends.
 //!
-//! A [`Backend`] operates strictly on a validated [`crate::ir::Module`] with no
+//! A [`Backend`] operates strictly on a validated [`xap_ir::Module`] with no
 //! access to compiler internals (lexer, parser, AST, or macro state).
 
 pub mod xasm;
@@ -8,7 +8,7 @@ pub mod xvm;
 
 use std::fmt;
 
-use crate::ir;
+use xap_ir as ir;
 
 pub use xasm::XasmBackend;
 pub use xvm::XvmBackend;
