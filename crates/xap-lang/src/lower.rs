@@ -51,7 +51,10 @@ impl<'a> ModuleCtx<'a> {
         if let Some(&id) = self.string_map.get(s) {
             return id;
         }
+        // next available string slot id
         let id = self.strings.len() as StrId;
+
+        // push to available strings, return id
         self.strings.push(s.to_string());
         self.string_map.insert(s.to_string(), id);
         id
@@ -133,7 +136,10 @@ impl<'a, 'm> FnCtx<'a, 'm> {
     fn declare(&mut self, name: String) -> u32 {
         let slot = self.next_slot;
         self.next_slot += 1;
-        self.scopes.last_mut().unwrap().insert(name, Binding::Local(slot));
+        self.scopes
+            .last_mut()
+            .unwrap()
+            .insert(name, Binding::Local(slot));
         slot
     }
 
@@ -417,7 +423,10 @@ pub fn lower(
         if program.consts.contains_key(&g.name) {
             return Err(CompileError::new(
                 g.span,
-                format!("global variable `{}` conflicts with constant `{}`", g.name, g.name),
+                format!(
+                    "global variable `{}` conflicts with constant `{}`",
+                    g.name, g.name
+                ),
             )
             .with_file(g.file.clone()));
         }
@@ -715,7 +724,9 @@ mod tests {
         assert_eq!(stdout, "12 36\n13\n999\n");
 
         let comp = Compiler::new();
-        let err_dup = comp.compile("let x = 1;\nlet x = 2;\nfn main() {}").unwrap_err();
+        let err_dup = comp
+            .compile("let x = 1;\nlet x = 2;\nfn main() {}")
+            .unwrap_err();
         assert!(err_dup.message.contains("duplicate global variable `x`"));
 
         let err_const = comp
@@ -726,10 +737,16 @@ mod tests {
         let err_file_macro = comp
             .compile("let g = 1;\n#[const(C, 2)]\nfn main() {}")
             .unwrap_err();
-        assert!(err_file_macro.message.contains("must appear at the top of the file"));
+        assert!(err_file_macro
+            .message
+            .contains("must appear at the top of the file"));
 
-        let err_fn_macro = comp.compile("#[trace]\nlet g = 1;\nfn main() {}").unwrap_err();
-        assert!(err_fn_macro.message.contains("must directly precede a function"));
+        let err_fn_macro = comp
+            .compile("#[trace]\nlet g = 1;\nfn main() {}")
+            .unwrap_err();
+        assert!(err_fn_macro
+            .message
+            .contains("must directly precede a function"));
     }
 
     #[test]

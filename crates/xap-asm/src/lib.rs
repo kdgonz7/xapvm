@@ -52,6 +52,7 @@ fn is_valid_ident(s: &str) -> bool {
 fn strip_comment(line: &str) -> &str {
     let mut in_str = false;
     let mut escaped = false;
+
     for (idx, ch) in line.char_indices() {
         if escaped {
             escaped = false;
@@ -72,15 +73,19 @@ fn strip_comment(line: &str) -> &str {
     line
 }
 
+/// Parses a string literal in XAssembly. Handles standard escape sequences.
 fn parse_string_literal(s: &str, line: usize) -> Result<Vec<u8>, AsmError> {
     let s = s.trim();
     if !s.starts_with('"') || !s.ends_with('"') || s.len() < 2 {
         return Err(err(line, "expected double-quoted string literal"));
     }
     let inner = &s[1..s.len() - 1];
-    let mut out = Vec::new();
     let bytes = inner.as_bytes();
+
+    let mut out = Vec::new();
     let mut i = 0;
+
+
     while i < bytes.len() {
         if bytes[i] == b'\\' {
             i += 1;
@@ -121,6 +126,7 @@ fn parse_string_literal(s: &str, line: usize) -> Result<Vec<u8>, AsmError> {
     Ok(out)
 }
 
+/// Split a potential label string from "A: B" into a Result containing a `label` and `rest` (of file content)
 fn split_label(s: &str, line: usize) -> Result<(Option<&str>, &str), AsmError> {
     let trimmed = s.trim();
     if trimmed.is_empty() {
@@ -150,6 +156,7 @@ fn split_label(s: &str, line: usize) -> Result<(Option<&str>, &str), AsmError> {
         }
     }
 
+    // if we have a colon position
     if let Some(pos) = colon_pos {
         let label = trimmed[..pos].trim();
         if !is_valid_ident(label) {
@@ -165,11 +172,17 @@ fn split_label(s: &str, line: usize) -> Result<(Option<&str>, &str), AsmError> {
 fn parse_directive_u32(rest: &str, directive: &str, line: usize) -> Result<u32, AsmError> {
     let val_str = rest.trim();
     if val_str.is_empty() {
-        return Err(err(line, format!("{directive} requires an integer operand")));
+        return Err(err(
+            line,
+            format!("{directive} requires an integer operand"),
+        ));
     }
-    val_str
-        .parse::<u32>()
-        .map_err(|_| err(line, format!("invalid u32 value `{val_str}` for {directive}")))
+    val_str.parse::<u32>().map_err(|_| {
+        err(
+            line,
+            format!("invalid u32 value `{val_str}` for {directive}"),
+        )
+    })
 }
 
 /// Assemble `.xasm` assembly source into a [`Program`].
@@ -311,6 +324,7 @@ pub fn assemble(src: &str) -> Result<Program, AsmError> {
             }
             "push" => {
                 expect_argc(1)?;
+                
                 if let Ok(val) = args[0].parse::<i64>() {
                     code.push(Instr::Push(val));
                 } else if let Some(slice) = data_labels.get(args[0]) {
@@ -324,9 +338,9 @@ pub fn assemble(src: &str) -> Result<Program, AsmError> {
             }
             "pushs" => {
                 expect_argc(1)?;
-                let slice = data_labels.get(args[0]).ok_or_else(|| {
-                    err(line_no, format!("unknown data label `{}`", args[0]))
-                })?;
+                let slice = data_labels
+                    .get(args[0])
+                    .ok_or_else(|| err(line_no, format!("unknown data label `{}`", args[0])))?;
                 code.push(Instr::Push(i64::from(slice.addr)));
                 code.push(Instr::Push(i64::from(slice.len)));
             }

@@ -130,7 +130,9 @@ impl fmt::Display for VmError {
             VmError::StackUnderflow { pc } => write!(f, "stack underflow at pc={pc}"),
             VmError::DivByZero { pc } => write!(f, "division by zero at pc={pc}"),
             VmError::BadJump { pc, target } => write!(f, "bad jump target {target} at pc={pc}"),
-            VmError::BadLocal { pc, slot } => write!(f, "uninitialized local slot {slot} at pc={pc}"),
+            VmError::BadLocal { pc, slot } => {
+                write!(f, "uninitialized local slot {slot} at pc={pc}")
+            }
             VmError::BadGlobal { pc, slot } => {
                 write!(f, "uninitialized global slot {slot} at pc={pc}")
             }
@@ -336,11 +338,7 @@ impl<'a> Vm<'a> {
                     self.pc = target_pc;
                 }
                 Instr::Ret => {
-                    let is_root = self
-                        .frames
-                        .last()
-                        .map(|f| f.is_root)
-                        .unwrap_or(true);
+                    let is_root = self.frames.last().map(|f| f.is_root).unwrap_or(true);
                     if is_root {
                         return Err(VmError::ReturnOutsideCall { pc });
                     }
