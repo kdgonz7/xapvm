@@ -1,0 +1,20 @@
+// fib.xap - Recursive Fibonacci numbers fib(0..=10), space-separated.
+
+fn fib(n) {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() {
+    let i = 0;
+    while i <= 10 {
+        if i > 0 {
+            print(" ");
+        }
+        print(fib(i));
+        i = i + 1;
+    }
+    println();
+}

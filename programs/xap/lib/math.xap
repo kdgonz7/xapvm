@@ -1,0 +1,5 @@
+// math.xap - Shared math helper included by macros.xap.
+
+fn square(x) {
+    return x * x;
+}

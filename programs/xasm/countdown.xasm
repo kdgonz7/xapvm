@@ -1,0 +1,30 @@
+; countdown.xasm - Loops 5 down to 1 using labels, jz, and jmp, then prints "liftoff!".
+
+.data
+nl: "\n"
+done_msg: "liftoff!\n"
+
+.code
+.entry main
+main:
+    push 5
+    store 0             ; counter = 5
+
+loop:
+    load 0
+    jz finish           ; if counter == 0, jump to finish
+    load 0
+    print
+    pushs nl
+    prints
+
+    load 0
+    push 1
+    sub
+    store 0
+    jmp loop
+
+finish:
+    pushs done_msg
+    prints
+    halt

@@ -1,0 +1,22 @@
+// macros.xap - file macros at the top, a function macro, and built-in functions.
+#[include("lib/math.xap")]
+#[const(LIMIT, 5)]
+#[const(DOUBLE_LIMIT, LIMIT * 2)]
+#[entry(start)]
+#[target(xvm)]
+#[memory(4096)]
+#[stack(256)]
+#[feature(asserts)]
+
+#[trace]
+fn add(a, b) {
+    return a + b;
+}
+
+fn start() {
+    assert(square(LIMIT) == 25, "square works");
+    println("limit = ", LIMIT, ", double = ", DOUBLE_LIMIT);
+    println("max = ", max(3, 9), ", min = ", min(3, 9));
+    let s = add(2, 3);
+    println("sum = ", s);
+}

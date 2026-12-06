@@ -1,0 +1,11 @@
+; hello.xasm - Prints "Hello, world!" using the data segment and prints.
+
+.data
+msg: "Hello, world!\n"
+
+.code
+.entry main
+main:
+    pushs msg
+    prints
+    halt

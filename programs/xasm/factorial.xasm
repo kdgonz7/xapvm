@@ -1,0 +1,35 @@
+; factorial.xasm - Recursive factorial function computing fact(10) = 3628800.
+
+.data
+prefix: "fact(10) = "
+nl: "\n"
+
+.code
+.entry main
+main:
+    pushs prefix
+    prints
+    push 10
+    call fact 1
+    print
+    pushs nl
+    prints
+    halt
+
+; fact(n) -> local 0 is n
+fact:
+    load 0
+    push 2
+    lt                  ; n < 2?
+    jz recurse
+    push 1
+    ret
+
+recurse:
+    load 0
+    load 0
+    push 1
+    sub
+    call fact 1
+    mul                 ; n * fact(n - 1)
+    ret

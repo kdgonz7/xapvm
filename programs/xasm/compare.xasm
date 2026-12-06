@@ -1,0 +1,20 @@
+; compare.xasm - Exercises eq, lt, gt, and not with labeled branches.
+
+.data
+eq_ok: "eq: ok\n"
+
+.code
+.entry main
+main:
+    push 7 ; 7
+    push 9 ; 9
+    add    ; 7+9
+    push 16; 16
+    eq ; 7+9 == 16
+    jnz good ; if true go good
+    halt ; halt
+
+good:
+    pushs eq_ok
+    prints
+    halt

@@ -1,0 +1,580 @@
+//! Lowering from macro-processed Xap [`Program`] AST to target-independent [`crate::ir::Module`].
+
+use std::collections::{BTreeMap, HashMap};
+
+use crate::ir::{self, LabelId, Op, StrId, UnOp};
+
+use super::ast::{Expr, FnDecl, Program, Stmt};
+use super::builtins;
+use super::{CompileConfig, CompileError, Span};
+
+struct ModuleCtx<'a> {
+    consts: &'a BTreeMap<String, i64>,
+    config: &'a CompileConfig,
+    warnings: &'a mut Vec<CompileError>,
+    warned_disabled_assert: bool,
+    strings: Vec<String>,
+    string_map: HashMap<String, StrId>,
+    next_label: LabelId,
+    fn_arities: HashMap<String, usize>,
+}
+
+impl<'a> ModuleCtx<'a> {
+    fn new(
+        consts: &'a BTreeMap<String, i64>,
+        config: &'a CompileConfig,
+        warnings: &'a mut Vec<CompileError>,
+    ) -> Self {
+        Self {
+            consts,
+            config,
+            warnings,
+            warned_disabled_assert: false,
+            strings: Vec::new(),
+            string_map: HashMap::new(),
+            next_label: 0,
+            fn_arities: HashMap::new(),
+        }
+    }
+
+    fn intern_str(&mut self, s: &str) -> StrId {
+        if let Some(&id) = self.string_map.get(s) {
+            return id;
+        }
+        let id = self.strings.len() as StrId;
+        self.strings.push(s.to_string());
+        self.string_map.insert(s.to_string(), id);
+        id
+    }
+
+    fn fresh_label(&mut self) -> LabelId {
+        let id = self.next_label;
+        self.next_label += 1;
+        id
+    }
+}
+
+pub(crate) struct FnCtx<'a, 'm> {
+    module: &'a mut ModuleCtx<'m>,
+    file: Option<String>,
+    scopes: Vec<HashMap<String, u32>>,
+    next_slot: u32,
+    body: Vec<Op>,
+}
+
+impl<'a, 'm> FnCtx<'a, 'm> {
+    fn new(module: &'a mut ModuleCtx<'m>, decl: &FnDecl) -> Self {
+        let mut root = HashMap::new();
+        for (idx, p) in decl.params.iter().enumerate() {
+            root.insert(p.clone(), idx as u32);
+        }
+        Self {
+            module,
+            file: decl.file.clone(),
+            scopes: vec![root],
+            next_slot: decl.params.len() as u32,
+            body: Vec::new(),
+        }
+    }
+
+    pub(crate) fn intern_str(&mut self, s: &str) -> StrId {
+        self.module.intern_str(s)
+    }
+
+    pub(crate) fn fresh_label(&mut self) -> LabelId {
+        self.module.fresh_label()
+    }
+
+    pub(crate) fn alloc_temp(&mut self) -> u32 {
+        let slot = self.next_slot;
+        self.next_slot += 1;
+        slot
+    }
+
+    pub(crate) fn push_op(&mut self, op: Op) {
+        self.body.push(op);
+    }
+
+    pub(crate) fn has_feature(&self, name: &str) -> bool {
+        self.module.config.features.contains(name)
+    }
+
+    pub(crate) fn warn_disabled_assert(&mut self, span: Span) {
+        if !self.module.warned_disabled_assert {
+            self.module.warned_disabled_assert = true;
+            self.module.warnings.push(
+                CompileError::new(
+                    span,
+                    "assert() is disabled; add #[feature(asserts)] at the top of the file to enable it",
+                )
+                .with_file(self.file.clone()),
+            );
+        }
+    }
+
+    fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+    }
+
+    fn declare(&mut self, name: String) -> u32 {
+        let slot = self.next_slot;
+        self.next_slot += 1;
+        self.scopes.last_mut().unwrap().insert(name, slot);
+        slot
+    }
+
+    fn resolve_local(&self, name: &str) -> Option<u32> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(&slot) = scope.get(name) {
+                return Some(slot);
+            }
+        }
+        None
+    }
+
+    fn lower_stmts(&mut self, stmts: &[Stmt]) -> Result<(), CompileError> {
+        for stmt in stmts {
+            self.lower_stmt(stmt)?;
+        }
+        Ok(())
+    }
+
+    fn lower_stmt(&mut self, stmt: &Stmt) -> Result<(), CompileError> {
+        match stmt {
+            Stmt::Let(name, expr, _) => {
+                self.lower_expr(expr)?;
+                let slot = self.declare(name.clone());
+                self.body.push(Op::StoreLocal(slot));
+            }
+            Stmt::Assign(name, expr, span) => {
+                let slot = match self.resolve_local(name) {
+                    Some(s) => s,
+                    None if self.module.consts.contains_key(name) => {
+                        return Err(CompileError::new(
+                            *span,
+                            format!("cannot assign to constant `{name}`"),
+                        ));
+                    }
+                    None => {
+                        return Err(CompileError::new(
+                            *span,
+                            format!("undefined variable `{name}`"),
+                        ));
+                    }
+                };
+                self.lower_expr(expr)?;
+                self.body.push(Op::StoreLocal(slot));
+            }
+            Stmt::If(cond, then_b, else_b, _) => {
+                let else_lbl = self.module.fresh_label();
+                let end_lbl = self.module.fresh_label();
+
+                self.lower_expr(cond)?;
+                self.body.push(Op::JumpIfZero(else_lbl));
+
+                self.push_scope();
+                self.lower_stmts(then_b)?;
+                self.pop_scope();
+                self.body.push(Op::Jump(end_lbl));
+
+                self.body.push(Op::Label(else_lbl));
+                if !else_b.is_empty() {
+                    self.push_scope();
+                    self.lower_stmts(else_b)?;
+                    self.pop_scope();
+                }
+                self.body.push(Op::Label(end_lbl));
+            }
+            Stmt::While(cond, body, _) => {
+                let head_lbl = self.module.fresh_label();
+                let end_lbl = self.module.fresh_label();
+
+                self.body.push(Op::Label(head_lbl));
+                self.lower_expr(cond)?;
+                self.body.push(Op::JumpIfZero(end_lbl));
+
+                self.push_scope();
+                self.lower_stmts(body)?;
+                self.pop_scope();
+                self.body.push(Op::Jump(head_lbl));
+                self.body.push(Op::Label(end_lbl));
+            }
+            Stmt::Return(Some(expr), _) => {
+                self.lower_expr(expr)?;
+                self.body.push(Op::Return);
+            }
+            Stmt::Return(None, _) => {
+                self.body.push(Op::Const(0));
+                self.body.push(Op::Return);
+            }
+            Stmt::Expr(Expr::Call(name, args, span), _) if builtins::is_builtin(name) => {
+                let pushed = builtins::lower_builtin(self, name, args, *span, false)?;
+                if pushed {
+                    self.body.push(Op::Pop);
+                }
+            }
+            Stmt::Expr(expr, _) => {
+                self.lower_expr(expr)?;
+                self.body.push(Op::Pop);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn lower_expr(&mut self, expr: &Expr) -> Result<(), CompileError> {
+        match expr {
+            Expr::Int(v, _) => {
+                self.body.push(Op::Const(*v));
+            }
+            Expr::Str(_, span) => {
+                return Err(CompileError::new(
+                    *span,
+                    "string literals are only allowed as arguments to print/println/assert",
+                ));
+            }
+            Expr::Var(name, span) => {
+                if let Some(slot) = self.resolve_local(name) {
+                    self.body.push(Op::LoadLocal(slot));
+                } else if let Some(&val) = self.module.consts.get(name) {
+                    self.body.push(Op::Const(val));
+                } else {
+                    return Err(CompileError::new(
+                        *span,
+                        format!("undefined variable `{name}`"),
+                    ));
+                }
+            }
+            Expr::Bin(op, l, r, _) => {
+                self.lower_expr(l)?;
+                self.lower_expr(r)?;
+                self.body.push(Op::Bin(*op));
+            }
+            Expr::Un(op, inner, _) => {
+                self.lower_expr(inner)?;
+                self.body.push(Op::Un(*op));
+            }
+            Expr::And(l, r, _) => {
+                let false_lbl = self.module.fresh_label();
+                let end_lbl = self.module.fresh_label();
+                self.lower_expr(l)?;
+                self.body.push(Op::JumpIfZero(false_lbl));
+                self.lower_expr(r)?;
+                self.body.push(Op::Un(UnOp::Not));
+                self.body.push(Op::Un(UnOp::Not));
+                self.body.push(Op::Jump(end_lbl));
+                self.body.push(Op::Label(false_lbl));
+                self.body.push(Op::Const(0));
+                self.body.push(Op::Label(end_lbl));
+            }
+            Expr::Or(l, r, _) => {
+                let true_lbl = self.module.fresh_label();
+                let end_lbl = self.module.fresh_label();
+                self.lower_expr(l)?;
+                self.body.push(Op::JumpIfNotZero(true_lbl));
+                self.lower_expr(r)?;
+                self.body.push(Op::Un(UnOp::Not));
+                self.body.push(Op::Un(UnOp::Not));
+                self.body.push(Op::Jump(end_lbl));
+                self.body.push(Op::Label(true_lbl));
+                self.body.push(Op::Const(1));
+                self.body.push(Op::Label(end_lbl));
+            }
+            Expr::Call(name, args, span) => {
+                if builtins::is_builtin(name) {
+                    builtins::lower_builtin(self, name, args, *span, true)?;
+                } else {
+                    let expected = self.module.fn_arities.get(name).copied().ok_or_else(|| {
+                        CompileError::new(*span, format!("undefined function `{name}`"))
+                    })?;
+                    if args.len() != expected {
+                        return Err(CompileError::new(
+                            *span,
+                            format!(
+                                "function `{name}` expects {expected} argument(s), got {}",
+                                args.len()
+                            ),
+                        ));
+                    }
+                    for a in args {
+                        self.lower_expr(a)?;
+                    }
+                    self.body.push(Op::Call {
+                        func: name.clone(),
+                        argc: args.len() as u32,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn lower_fn(module: &mut ModuleCtx<'_>, decl: &FnDecl) -> Result<ir::Function, CompileError> {
+    let mut ctx = FnCtx::new(module, decl);
+    ctx.lower_stmts(&decl.body)
+        .map_err(|e| e.with_file(decl.file.clone()))?;
+    ctx.body.push(Op::Const(0));
+    ctx.body.push(Op::Return);
+    Ok(ir::Function {
+        name: decl.name.clone(),
+        params: decl.params.len() as u32,
+        locals: ctx.next_slot,
+        body: ctx.body,
+    })
+}
+
+/// Lower a macro-processed [`Program`] and [`CompileConfig`] into an [`ir::Module`].
+pub fn lower(
+    program: &Program,
+    config: &CompileConfig,
+    warnings: &mut Vec<CompileError>,
+) -> Result<ir::Module, CompileError> {
+    let mut module = ModuleCtx::new(&program.consts, config, warnings);
+    for f in &program.functions {
+        if builtins::is_builtin(&f.name) {
+            return Err(CompileError::new(
+                f.span,
+                format!(
+                    "`{}` is a built-in function and cannot be redefined",
+                    f.name
+                ),
+            )
+            .with_file(f.file.clone()));
+        }
+        if module
+            .fn_arities
+            .insert(f.name.clone(), f.params.len())
+            .is_some()
+        {
+            return Err(
+                CompileError::new(f.span, format!("duplicate function `{}`", f.name))
+                    .with_file(f.file.clone()),
+            );
+        }
+    }
+
+    match module.fn_arities.get(&config.entry) {
+        None => {
+            return Err(CompileError::new(
+                Span::new(1, 1),
+                format!("entry function `{}` not found", config.entry),
+            ));
+        }
+        Some(&n) if n != 0 => {
+            let entry_fn = program.functions.iter().find(|f| f.name == config.entry);
+            let span = entry_fn.map(|f| f.span).unwrap_or_else(|| Span::new(1, 1));
+            let file = entry_fn.and_then(|f| f.file.clone());
+            return Err(CompileError::new(
+                span,
+                format!("`{}` must take 0 parameters, takes {n}", config.entry),
+            )
+            .with_file(file));
+        }
+        _ => {}
+    }
+
+    let mut functions = Vec::with_capacity(program.functions.len());
+    for f in &program.functions {
+        functions.push(lower_fn(&mut module, f)?);
+    }
+
+    Ok(ir::Module {
+        strings: module.strings,
+        functions,
+        entry: config.entry.clone(),
+        memory: config.memory,
+        max_call_depth: config.stack,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::backend::{Backend, XvmBackend};
+    use crate::lang::{Compiler, MemoryLoader};
+    use crate::vm::{Vm, VmError};
+
+    fn run_xap(src: &str) -> (String, Vec<String>) {
+        let out = Compiler::new().compile(src).unwrap();
+        let warns = out.warnings.iter().map(|w| w.to_string()).collect();
+        let prog = XvmBackend.generate(&out.module).unwrap();
+        let mut buf = Vec::new();
+        Vm::new(&prog).run(&mut buf).unwrap();
+        (String::from_utf8(buf).unwrap(), warns)
+    }
+
+    #[test]
+    fn unknown_macro_and_placement_errors() {
+        let comp = Compiler::new();
+
+        let err1 = comp.compile("#[nope(1)]\nfn main() {}").unwrap_err();
+        assert!(err1.message.contains("unknown macro `nope`"));
+
+        let err2 = comp
+            .compile("fn f() {}\n#[const(A, 1)]\nfn main() {}")
+            .unwrap_err();
+        assert!(err2.message.contains("must appear at the top of the file"));
+
+        let err3 = comp
+            .compile("#[trace]\n#[const(A, 1)]\nfn main() {}")
+            .unwrap_err();
+        assert!(err3.message.contains("must directly precede a function"));
+
+        let err4 = comp.compile("fn main() { #[trace] }").unwrap_err();
+        assert!(err4.message.contains("macros are only allowed"));
+    }
+
+    #[test]
+    fn trace_and_deprecated_macros() {
+        let (stdout, warns) = run_xap(
+            r#"
+            #[trace]
+            #[deprecated("use add2")]
+            fn add(a, b) {
+                return a + b;
+            }
+            fn main() {
+                println(add(2, 3));
+            }
+            "#,
+        );
+        assert_eq!(stdout, "-> add(2, 3)\n5\n");
+        assert_eq!(warns.len(), 1);
+        assert!(warns[0].contains("call to deprecated function `add`: use add2"));
+    }
+
+    #[test]
+    fn const_eval_shadowing_and_errors() {
+        let (stdout, _) = run_xap(
+            r#"
+            #[const(A, 5)]
+            #[const(B, A * 2 + 3)]
+            fn main() {
+                println(A, " ", B);
+                let A = 99;
+                println(A);
+            }
+            "#,
+        );
+        assert_eq!(stdout, "5 13\n99\n");
+
+        let comp = Compiler::new();
+        let err1 = comp
+            .compile("#[const(X, UNKNOWN + 1)]\nfn main() {}")
+            .unwrap_err();
+        assert!(err1.message.contains("unknown constant `UNKNOWN`"));
+
+        let err2 = comp
+            .compile("#[const(X, 1)]\nfn main() { X = 2; }")
+            .unwrap_err();
+        assert!(err2.message.contains("cannot assign to constant `X`"));
+    }
+
+    #[test]
+    fn include_once_and_missing_file_via_memory_loader() {
+        let loader = MemoryLoader::new()
+            .with_file("a.xap", "#[include(\"b.xap\")]\nfn fa() { return 10; }")
+            .with_file("b.xap", "#[include(\"a.xap\")]\nfn fb() { return 20; }");
+
+        let comp = Compiler::new().with_loader(Box::new(loader));
+        let out = comp
+            .compile("#[include(\"a.xap\")]\nfn main() { println(fa() + fb()); }")
+            .unwrap();
+        let prog = XvmBackend.generate(&out.module).unwrap();
+        let mut buf = Vec::new();
+        Vm::new(&prog).run(&mut buf).unwrap();
+        assert_eq!(String::from_utf8(buf).unwrap(), "30\n");
+
+        let err = comp
+            .compile("#[include(\"missing.xap\")]\nfn main() {}")
+            .unwrap_err();
+        assert!(err.message.contains("missing.xap"));
+    }
+
+    #[test]
+    fn entry_macro_and_missing_entry() {
+        let (stdout, _) = run_xap("#[entry(start)]\nfn start() { println(42); }");
+        assert_eq!(stdout, "42\n");
+
+        let err = Compiler::new()
+            .compile("#[entry(missing)]\nfn main() {}")
+            .unwrap_err();
+        assert!(err.message.contains("entry function `missing` not found"));
+    }
+
+    #[test]
+    fn assert_feature_and_disabled_warning() {
+        let (stdout, warns) = run_xap("fn main() { assert(false, \"boom\"); println(\"ok\"); }");
+        assert_eq!(stdout, "ok\n");
+        assert_eq!(warns.len(), 1);
+        assert!(warns[0].contains("assert() is disabled"));
+
+        let (stdout2, warns2) = run_xap(
+            "#[feature(asserts)]\nfn main() { assert(false, \"boom\"); println(\"unreachable\"); }",
+        );
+        assert_eq!(stdout2, "assertion failed: boom\n");
+        assert!(warns2.is_empty());
+    }
+
+    #[test]
+    fn max_min_no_double_evaluation() {
+        let (stdout, _) = run_xap(
+            r#"
+            fn bump(x) {
+                println("bump ", x);
+                return x;
+            }
+            fn main() {
+                println(max(bump(3), bump(7)));
+                println(min(bump(3), bump(7)));
+            }
+            "#,
+        );
+        assert_eq!(stdout, "bump 3\nbump 7\n7\nbump 3\nbump 7\n3\n");
+    }
+
+    #[test]
+    fn redefining_builtin_is_error() {
+        let err = Compiler::new()
+            .compile("fn print(x) { return x; }\nfn main() {}")
+            .unwrap_err();
+        assert!(err.message.contains("built-in function"));
+    }
+
+    #[test]
+    fn stack_and_memory_macros_configure_vm() {
+        let out = Compiler::new()
+            .compile(
+                r#"
+                #[memory(4096)]
+                #[stack(8)]
+                fn dive(n) { return dive(n + 1); }
+                fn main() { dive(0); }
+                "#,
+            )
+            .unwrap();
+        let prog = XvmBackend.generate(&out.module).unwrap();
+        assert_eq!(prog.memory, 4096);
+        assert_eq!(prog.max_call_depth, 8);
+        let mut vm = Vm::new(&prog);
+        assert_eq!(
+            vm.run(&mut Vec::new()),
+            Err(VmError::CallStackOverflow { limit: 8 })
+        );
+    }
+
+    #[test]
+    fn undefined_var_and_arity_errors() {
+        let comp = Compiler::new();
+        let err1 = comp.compile("fn main() { return nope; }").unwrap_err();
+        assert!(err1.message.contains("undefined variable `nope`"));
+
+        let err2 = comp
+            .compile("fn f(a) { return a; } fn main() { return f(1, 2); }")
+            .unwrap_err();
+        assert!(err2.message.contains("expects 1 argument(s), got 2"));
+    }
+}

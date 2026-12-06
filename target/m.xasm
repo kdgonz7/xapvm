@@ -1,0 +1,119 @@
+.data
+str0: "-> add("
+str1: ", "
+str2: ")"
+str3: "\n"
+str4: "assertion failed: "
+str5: "square works"
+str6: "limit = "
+str7: ", double = "
+str8: "max = "
+str9: ", min = "
+str10: "sum = "
+
+.code
+.memory 4096
+.stack 256
+.entry __start
+__start:
+    call fn_start 0
+    halt
+
+fn_square:
+    load 0
+    load 0
+    mul
+    ret
+    push 0
+    ret
+
+fn_add:
+    pushs str0
+    prints
+    load 0
+    print
+    pushs str1
+    prints
+    load 1
+    print
+    pushs str2
+    prints
+    pushs str3
+    prints
+    load 0
+    load 1
+    add
+    ret
+    push 0
+    ret
+
+fn_start:
+    push 5
+    call fn_square 1
+    push 25
+    eq
+    jnz L0
+    pushs str4
+    prints
+    pushs str5
+    prints
+    pushs str3
+    prints
+    halt
+L0:
+    pushs str6
+    prints
+    push 5
+    print
+    pushs str7
+    prints
+    push 10
+    print
+    pushs str3
+    prints
+    pushs str8
+    prints
+    push 3
+    store 0
+    push 9
+    store 1
+    load 0
+    load 1
+    gt
+    jz L1
+    load 0
+    jmp L2
+L1:
+    load 1
+L2:
+    print
+    pushs str9
+    prints
+    push 3
+    store 2
+    push 9
+    store 3
+    load 2
+    load 3
+    lt
+    jz L3
+    load 2
+    jmp L4
+L3:
+    load 3
+L4:
+    print
+    pushs str3
+    prints
+    push 2
+    push 3
+    call fn_add 2
+    store 4
+    pushs str10
+    prints
+    load 4
+    print
+    pushs str3
+    prints
+    push 0
+    ret

@@ -1,0 +1,8 @@
+// hello.xap - Basic greeting in Xap using the built-in println() function.
+
+fn main() {
+    println("Hello, world!");
+    if ((7+9) == 16) {
+        println("It's true!");
+    }
+}
