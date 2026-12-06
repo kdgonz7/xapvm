@@ -40,6 +40,10 @@ impl Backend for XasmBackend {
         }
         out.push_str(".entry __start\n");
         out.push_str("__start:\n");
+        if let Some(ref init_fn) = module.init {
+            let _ = writeln!(out, "    call fn_{init_fn} 0");
+            out.push_str("    pop\n");
+        }
         let _ = writeln!(out, "    call fn_{} 0", module.entry);
         out.push_str("    halt\n");
 
@@ -62,6 +66,32 @@ impl Backend for XasmBackend {
                         })?;
                         let _ = writeln!(out, "    store {slot}");
                     }
+                    Op::LoadGlobal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("global slot {slot} exceeds u16::MAX"))
+                        })?;
+                        let _ = writeln!(out, "    loadg {slot}");
+                    }
+                    Op::StoreGlobal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("global slot {slot} exceeds u16::MAX"))
+                        })?;
+                        let _ = writeln!(out, "    storeg {slot}");
+                    }
+                    Op::AddrOfLocal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("local slot {slot} exceeds u16::MAX"))
+                        })?;
+                        let _ = writeln!(out, "    refl {slot}");
+                    }
+                    Op::AddrOfGlobal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("global slot {slot} exceeds u16::MAX"))
+                        })?;
+                        let _ = writeln!(out, "    refg {slot}");
+                    }
+                    Op::LoadRef => out.push_str("    loadr\n"),
+                    Op::StoreRef => out.push_str("    storer\n"),
                     Op::Pop => out.push_str("    pop\n"),
                     Op::Dup => out.push_str("    dup\n"),
                     Op::Bin(bin) => match bin {

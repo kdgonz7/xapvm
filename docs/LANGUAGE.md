@@ -15,8 +15,9 @@
 
 ```ebnf
 source_file := item*
-item        := attr | fn_decl
+item        := attr | global_decl | fn_decl
 attr        := "#[" IDENT ("(" args? ")")? "]"
+global_decl := "let" IDENT "=" expr ";"
 fn_decl     := "fn" IDENT "(" params? ")" block
 params      := IDENT ("," IDENT)*
 
@@ -49,11 +50,14 @@ args        := expr ("," expr)* ","?
 
 - **Entry point**: Defaults to `fn main()` (0 parameters), or whatever 0-parameter function is named by `#[entry(fname)]`.
 - **Values**: All runtime values are 64-bit signed integers (`i64`). Zero is falsy; any non-zero value is truthy.
-- **Variables & Constants**:
+- **Variables, Globals & Constants**:
   - `#[const(NAME, expr)]` defines an `i64` constant at compile time.
-  - `let x = expr;` introduces a new local variable in the current block scope, shadowing any outer local or constant with the same name.
-  - `x = expr;` reassigns the nearest enclosing local variable `x` (assigning to a constant is a compile error).
-  - Parameters occupy local slots `0..N` in declaration order.
+  - Top-level `let g = expr;` declares a mutable global variable initialized in declaration order before the entry function runs, readable and writable from any function.
+  - `let x = expr;` inside a function introduces a new local variable in the current block scope, shadowing any outer local, parameter, global, or constant with the same name.
+  - `x = expr;` reassigns the nearest enclosing local variable, referenced parameter (mutating the caller's variable), or global variable (assigning to a constant is a compile error).
+- **Parameters (Pass-by-Reference)**:
+  - User function arguments are passed by reference: passing a local, global, or parameter variable forwards a reference so mutations inside the callee update the caller's variable (including transitively across nested calls).
+  - Passing an rvalue expression (such as a literal, constant, or arithmetic expression) stores it into a caller temporary slot and passes a reference to that temporary.
 - **Control Flow**:
   - `&&` and `||` short-circuit and always evaluate to `0` or `1`.
   - `if` / `else if` / `else` and `while` branch on truthiness (`!= 0`).

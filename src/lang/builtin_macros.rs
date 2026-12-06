@@ -268,6 +268,9 @@ pub fn macro_deprecated(inv: &MacroInvocation, cx: &mut MacroContext) -> Result<
     let target_name = cx.program().functions[idx].name.clone();
 
     let mut call_sites: Vec<(Option<String>, super::Span)> = Vec::new();
+    for g in &cx.program().globals {
+        collect_calls_in_expr(&g.init, &target_name, &g.file, &mut call_sites);
+    }
     for f in &cx.program().functions {
         collect_calls_in_stmts(&f.body, &target_name, &f.file, &mut call_sites);
     }

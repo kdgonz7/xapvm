@@ -432,6 +432,42 @@ pub fn assemble(src: &str) -> Result<Program, AsmError> {
                 expect_argc(0)?;
                 code.push(Instr::PrintS);
             }
+            "loadg" => {
+                expect_argc(1)?;
+                let slot: u16 = args[0]
+                    .parse()
+                    .map_err(|_| err(line_no, format!("invalid global slot `{}`", args[0])))?;
+                code.push(Instr::LoadG(slot));
+            }
+            "storeg" => {
+                expect_argc(1)?;
+                let slot: u16 = args[0]
+                    .parse()
+                    .map_err(|_| err(line_no, format!("invalid global slot `{}`", args[0])))?;
+                code.push(Instr::StoreG(slot));
+            }
+            "refl" => {
+                expect_argc(1)?;
+                let slot: u16 = args[0]
+                    .parse()
+                    .map_err(|_| err(line_no, format!("invalid local slot `{}`", args[0])))?;
+                code.push(Instr::RefLocal(slot));
+            }
+            "refg" => {
+                expect_argc(1)?;
+                let slot: u16 = args[0]
+                    .parse()
+                    .map_err(|_| err(line_no, format!("invalid global slot `{}`", args[0])))?;
+                code.push(Instr::RefGlobal(slot));
+            }
+            "loadr" => {
+                expect_argc(0)?;
+                code.push(Instr::LoadRef);
+            }
+            "storer" => {
+                expect_argc(0)?;
+                code.push(Instr::StoreRef);
+            }
             other => {
                 return Err(err(line_no, format!("unknown instruction `{other}`")));
             }

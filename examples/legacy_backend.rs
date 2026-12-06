@@ -36,6 +36,12 @@ mod v0_op {
     pub const PRN: u8 = 0x12;
     pub const PRS: u8 = 0x13;
     pub const HALT: u8 = 0x14;
+    pub const LOADG: u8 = 0x15;
+    pub const STOREG: u8 = 0x16;
+    pub const REFL: u8 = 0x17;
+    pub const REFG: u8 = 0x18;
+    pub const LOADR: u8 = 0x19;
+    pub const STORER: u8 = 0x1A;
 }
 
 /// Context-independent code generator targeting the Legacy V0 byte stream format.
@@ -73,7 +79,18 @@ impl Backend for LegacyV0Backend {
         let mut func_offsets: HashMap<&str, u32> = HashMap::new();
         let mut label_offsets: HashMap<LabelId, u32> = HashMap::new();
 
-        // Entry stub at byte 0: CALL main, 0; HALT
+        // Entry stub at byte 0: [CALL init, 0; POP;] CALL entry, 0; HALT
+        if let Some(ref init_fn) = module.init {
+            code.push(v0_op::CALL);
+            fixups.push(V0Fixup::Call {
+                patch_at: code.len(),
+                func: init_fn.clone(),
+            });
+            code.extend_from_slice(&0u32.to_le_bytes());
+            code.push(0u8);
+            code.push(v0_op::POP);
+        }
+
         code.push(v0_op::CALL);
         fixups.push(V0Fixup::Call {
             patch_at: code.len(),
@@ -98,6 +115,28 @@ impl Backend for LegacyV0Backend {
                         code.push(v0_op::STORE);
                         code.extend_from_slice(&s.to_le_bytes());
                     }
+                    Op::LoadGlobal(s) => {
+                        let s = u16::try_from(*s).map_err(|_| GenError("slot overflow".into()))?;
+                        code.push(v0_op::LOADG);
+                        code.extend_from_slice(&s.to_le_bytes());
+                    }
+                    Op::StoreGlobal(s) => {
+                        let s = u16::try_from(*s).map_err(|_| GenError("slot overflow".into()))?;
+                        code.push(v0_op::STOREG);
+                        code.extend_from_slice(&s.to_le_bytes());
+                    }
+                    Op::AddrOfLocal(s) => {
+                        let s = u16::try_from(*s).map_err(|_| GenError("slot overflow".into()))?;
+                        code.push(v0_op::REFL);
+                        code.extend_from_slice(&s.to_le_bytes());
+                    }
+                    Op::AddrOfGlobal(s) => {
+                        let s = u16::try_from(*s).map_err(|_| GenError("slot overflow".into()))?;
+                        code.push(v0_op::REFG);
+                        code.extend_from_slice(&s.to_le_bytes());
+                    }
+                    Op::LoadRef => code.push(v0_op::LOADR),
+                    Op::StoreRef => code.push(v0_op::STORER),
                     Op::Pop => code.push(v0_op::POP),
                     Op::Dup => code.push(v0_op::DUP),
                     Op::Bin(b) => match b {
@@ -231,6 +270,7 @@ fn run_v0(code: &[u8]) -> String {
     let mut pc = 0usize;
     let mut stack: Vec<i64> = Vec::new();
     let mut frames = vec![Frame { ret_pc: 0, locals: vec![], base: 0 }];
+    let mut globals: Vec<i64> = Vec::new();
     let mut out = String::new();
 
     while pc < code.len() {
@@ -281,6 +321,34 @@ fn run_v0(code: &[u8]) -> String {
                 pc += len;
             }
             v0_op::HALT => break,
+            v0_op::LOADG => { let s = read_u16(&mut pc) as usize; stack.push(globals[s]); }
+            v0_op::STOREG => {
+                let s = read_u16(&mut pc) as usize;
+                let v = stack.pop().unwrap();
+                if s >= globals.len() { globals.resize(s + 1, 0); }
+                globals[s] = v;
+            }
+            v0_op::REFL => {
+                let s = read_u16(&mut pc) as usize;
+                let fi = frames.len() - 1;
+                if s >= frames[fi].locals.len() { frames[fi].locals.resize(s + 1, 0); }
+                stack.push(((fi as i64) << 16) | (s as i64));
+            }
+            v0_op::REFG => {
+                let s = read_u16(&mut pc) as usize;
+                if s >= globals.len() { globals.resize(s + 1, 0); }
+                stack.push(-(s as i64) - 1);
+            }
+            v0_op::LOADR => {
+                let r = stack.pop().unwrap();
+                let v = if r < 0 { globals[(-r - 1) as usize] } else { frames[(r >> 16) as usize].locals[(r & 0xFFFF) as usize] };
+                stack.push(v);
+            }
+            v0_op::STORER => {
+                let v = stack.pop().unwrap();
+                let r = stack.pop().unwrap();
+                if r < 0 { globals[(-r - 1) as usize] = v; } else { frames[(r >> 16) as usize].locals[(r & 0xFFFF) as usize] = v; }
+            }
             other => panic!("unknown v0 opcode 0x{other:02x}"),
         }
     }

@@ -87,6 +87,12 @@ pub fn disassemble(program: &Program) -> String {
             Instr::St8 => "st8".to_string(),
             Instr::Print => "print".to_string(),
             Instr::PrintS => "prints".to_string(),
+            Instr::LoadG(s) => format!("loadg {s}"),
+            Instr::StoreG(s) => format!("storeg {s}"),
+            Instr::RefLocal(s) => format!("refl {s}"),
+            Instr::RefGlobal(s) => format!("refg {s}"),
+            Instr::LoadRef => "loadr".to_string(),
+            Instr::StoreRef => "storer".to_string(),
         };
         let _ = writeln!(out, "    {line}");
     }

@@ -4,10 +4,10 @@ A self-contained, zero-dependency Rust stack virtual machine, two-pass assembler
 
 ## Features
 
-- **Small & mighty stack VM** (`src/vm`): 25 instructions over 64-bit signed integers (`i64`) and configurable linear byte memory (default 65,536 bytes) and call stack depth (default 1,024 frames), supporting labeled jumps, comparisons, recursive call frames, byte load/store, and string/integer output.
+- **Small & mighty stack VM** (`src/vm`): 31 instructions over 64-bit signed integers (`i64`) and configurable linear byte memory (default 65,536 bytes) and call stack depth (default 1,024 frames), supporting labeled jumps, comparisons, recursive call frames, global variables, local/global references, byte load/store, and string/integer output.
 - **Two-pass assembler & disassembler** (`src/asm.rs`, `src/vm/disasm.rs`): `.xasm` assembly with `.data` string literals, `.code`, `.entry`, `.memory`, `.stack`, symbolic labels, and `pushs` pseudo-op.
 - **Binary bytecode** (`src/vm/bytecode.rs`): `.xvm` v2 format with `XVM` magic header, memory/stack limits, data segment, and little-endian instruction encoding (with backward-compatible v1 decoding).
-- **Xap language with built-ins & AST macros** (`src/lang`): functions, recursion, locals, `if`/`else`, `while`, short-circuit `&&`/`||`, built-in functions (`print`, `println`, `assert`, `max`, `min`), top-of-file macros (`include`, `const`, `entry`, `target`, `memory`, `stack`, `feature`), and function macros (`trace`, `deprecated`).
+- **Xap language with built-ins & AST macros** (`src/lang`): top-level `let` globals, functions with pass-by-reference parameters, recursion, locals, `if`/`else`, `while`, short-circuit `&&`/`||`, built-in functions (`print`, `println`, `assert`, `max`, `min`), top-of-file macros (`include`, `const`, `entry`, `target`, `memory`, `stack`, `feature`), and function macros (`trace`, `deprecated`).
 - **Context-independent backend interface** (`src/ir.rs`, `src/backend`): frontends compile to a portable `ir::Module`; backends implement `Backend::generate(&self, &ir::Module)` without access to lexer, parser, AST, or macro state—making it straightforward to target older or custom bytecode formats.
 
 ## Architecture Pipeline
@@ -83,6 +83,12 @@ Values on the operand stack are `i64`. Binary operations pop `b` (top) then `a` 
 | `22` | `st8` | — | `addr val ->` | Pop `val`, pop `addr`, write `val as u8` to `memory[addr]` |
 | `23` | `print` | — | `v ->` | Pop `i64` and print in decimal |
 | `24` | `prints` | — | `addr len ->` | Pop `len`, pop `addr`, print `memory[addr..addr+len]` as UTF-8 |
+| `25` | `loadg` | `u16 slot` | `-> v` | Push `globals[slot]` |
+| `26` | `storeg` | `u16 slot` | `v ->` | Pop `v` into `globals[slot]` (grows globals if needed) |
+| `27` | `refl` | `u16 slot` | `-> ref` | Push reference to current frame's `locals[slot]` |
+| `28` | `refg` | `u16 slot` | `-> ref` | Push reference to `globals[slot]` |
+| `29` | `loadr` | — | `ref -> v` | Pop `ref` and push the referenced `i64` value |
+| `30` | `storer` | — | `ref v ->` | Pop `v`, pop `ref`, and write `v` to the referenced slot |
 
 ## Binary Format (`.xvm`)
 

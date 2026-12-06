@@ -1,0 +1,47 @@
+// globals_and_refs.xap - Demonstrates top-level global variables and pass-by-reference parameters.
+
+let counter = 10;
+let doubled = counter * 2;
+
+fn add_one(given) {
+    given = given + 1;
+}
+
+fn add_two_transitively(x) {
+    add_one(x);
+    add_one(x);
+}
+
+fn swap(a, b) {
+    let tmp = a;
+    a = b;
+    b = tmp;
+}
+
+fn bump_global() {
+    counter = counter + 5;
+}
+
+fn main() {
+    println("init: ", counter, " ", doubled);
+    bump_global();
+    println("after bump_global: ", counter);
+
+    let local_v = 100;
+    add_one(local_v);
+    println("local_v after add_one: ", local_v);
+
+    add_two_transitively(local_v);
+    println("local_v after add_two: ", local_v);
+
+    add_one(counter);
+    println("counter after add_one(counter): ", counter);
+
+    let x = 1;
+    let y = 2;
+    swap(x, y);
+    println("swapped: ", x, " ", y);
+
+    // Passing an rvalue expression passes a reference to a temporary
+    add_one(5);
+}

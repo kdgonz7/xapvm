@@ -16,6 +16,7 @@ fn run_program(prog: &xapvm::vm::Program) -> String {
 fn run_xasm_file(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("programs")
+        .join("xasm")
         .join(name);
     let src = fs::read_to_string(path).unwrap();
     let prog = asm::assemble(&src).unwrap();
@@ -37,6 +38,7 @@ fn run_xasm_file(name: &str) -> String {
 fn run_xap_file(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("programs")
+        .join("xap")
         .join(name);
     let compiled = Compiler::new()
         .compile_file(path.to_str().unwrap())
@@ -88,5 +90,13 @@ fn xap_programs() {
     assert_eq!(
         run_xap_file("macros.xap"),
         "limit = 5, double = 10\nmax = 9, min = 3\n-> add(2, 3)\nsum = 5\n"
+    );
+    assert_eq!(
+        run_xap_file("globals_and_refs.xap"),
+        "init: 10 20\nafter bump_global: 15\nlocal_v after add_one: 101\nlocal_v after add_two: 103\ncounter after add_one(counter): 16\nswapped: 2 1\n"
+    );
+    assert_eq!(
+        run_xap_file("algo.xap"),
+        "0\n1\n2\n3\n4\n"
     );
 }

@@ -1,6 +1,6 @@
 //! Recursive-descent parser for Xap.
 
-use super::ast::{BinOp, Expr, FnDecl, Item, MacroInvocation, SourceFile, Stmt, UnOp};
+use super::ast::{BinOp, Expr, FnDecl, GlobalDecl, Item, MacroInvocation, SourceFile, Stmt, UnOp};
 use super::lexer::{Token, TokenKind};
 use super::{CompileError, Span};
 
@@ -77,11 +77,27 @@ impl<'a> Parser<'a> {
         while !self.check(&TokenKind::Eof) {
             if self.check(&TokenKind::MacroStart) {
                 items.push(Item::Attr(self.parse_attr()?));
+            } else if self.check(&TokenKind::Let) {
+                items.push(Item::Global(self.parse_global()?));
             } else {
                 items.push(Item::Fn(self.parse_fn()?));
             }
         }
         Ok(SourceFile { items })
+    }
+
+    fn parse_global(&mut self) -> Result<GlobalDecl, CompileError> {
+        let span = self.expect(&TokenKind::Let, "`let`")?;
+        let (name, _) = self.expect_ident("global variable name")?;
+        self.expect(&TokenKind::Eq, "`=`")?;
+        let init = self.parse_expr()?;
+        self.expect(&TokenKind::Semi, "`;`")?;
+        Ok(GlobalDecl {
+            name,
+            init,
+            span,
+            file: None,
+        })
     }
 
     fn parse_attr(&mut self) -> Result<MacroInvocation, CompileError> {
@@ -373,11 +389,12 @@ mod tests {
     use crate::lang::lexer::lex;
 
     #[test]
-    fn parses_attrs_functions_and_builtin_calls() {
-        let src = "#[const(A, 1)]\r\n#[trace]\r\nfn add(a, b) {\r\n  return a + b;\r\n}\r\nfn main() {\r\n  let x = max(1, 2);\r\n  println(add(x, 3));\r\n}\r\n";
+    fn parses_attrs_globals_functions_and_builtin_calls() {
+        let src = "#[const(A, 1)]\r\nlet g = 10;\r\n#[trace]\r\nfn add(a, b) {\r\n  return a + b;\r\n}\r\nfn main() {\r\n  let x = max(1, 2);\r\n  println(add(x, 3));\r\n}\r\n";
         let toks = lex(src).unwrap();
         let file = parse(&toks).unwrap();
-        assert_eq!(file.items.len(), 4);
+        assert_eq!(file.items.len(), 5);
+        assert!(matches!(file.items[1], Item::Global(_)));
     }
 
     #[test]

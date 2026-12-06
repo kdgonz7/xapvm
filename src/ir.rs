@@ -37,6 +37,12 @@ pub enum Op {
     Const(i64),
     LoadLocal(u32),
     StoreLocal(u32),
+    LoadGlobal(u32),
+    StoreGlobal(u32),
+    AddrOfLocal(u32),
+    AddrOfGlobal(u32),
+    LoadRef,
+    StoreRef,
     Pop,
     Dup,
     Bin(BinOp),
@@ -69,6 +75,10 @@ pub struct Module {
     pub strings: Vec<String>,
     pub functions: Vec<Function>,
     pub entry: String,
+    /// Number of global variable slots used by the module.
+    pub globals: u32,
+    /// Optional 0-parameter initializer function run once before `entry`.
+    pub init: Option<String>,
     /// Optional linear memory size hint in bytes.
     pub memory: Option<u32>,
     /// Optional maximum call stack depth hint in frames.
@@ -104,6 +114,20 @@ impl Module {
             _ => {}
         }
 
+        if let Some(ref init_name) = self.init {
+            match func_params.get(init_name.as_str()) {
+                None => {
+                    return Err(format!("init function `{init_name}` not found"));
+                }
+                Some(&params) if params != 0 => {
+                    return Err(format!(
+                        "init function `{init_name}` must take 0 parameters, takes {params}",
+                    ));
+                }
+                _ => {}
+            }
+        }
+
         // Labels must be unique module-wide
         let mut defined_labels: HashSet<LabelId> = HashSet::new();
         for f in &self.functions {
@@ -120,10 +144,20 @@ impl Module {
         for f in &self.functions {
             for op in &f.body {
                 match op {
-                    Op::LoadLocal(slot) | Op::StoreLocal(slot) if *slot >= f.locals => {
+                    Op::LoadLocal(slot) | Op::StoreLocal(slot) | Op::AddrOfLocal(slot)
+                        if *slot >= f.locals =>
+                    {
                         return Err(format!(
                             "function `{}` accesses local slot {slot} >= locals ({})",
                             f.name, f.locals
+                        ));
+                    }
+                    Op::LoadGlobal(slot) | Op::StoreGlobal(slot) | Op::AddrOfGlobal(slot)
+                        if *slot >= self.globals =>
+                    {
+                        return Err(format!(
+                            "function `{}` accesses global slot {slot} >= globals ({})",
+                            f.name, self.globals
                         ));
                     }
                     Op::Jump(id) | Op::JumpIfZero(id) | Op::JumpIfNotZero(id)

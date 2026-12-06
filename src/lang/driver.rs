@@ -86,11 +86,51 @@ impl DriverState {
         let file_ast = parser::parse(&tokens).map_err(|e| e.with_file(key.clone()))?;
 
         let mut pending_attrs: Vec<MacroInvocation> = Vec::new();
-        let mut seen_fn = false;
+        let mut seen_decl = false;
 
         for item in file_ast.items {
             match item {
                 Item::Attr(inv) => pending_attrs.push(inv),
+                Item::Global(mut g) => {
+                    for inv in &pending_attrs {
+                        let m = registry.get(&inv.name).ok_or_else(|| {
+                            CompileError::new(
+                                inv.span,
+                                format!("unknown macro `{}`", inv.name),
+                            )
+                            .with_file(key.clone())
+                        })?;
+                        if m.target() == MacroTarget::Function {
+                            return Err(CompileError::new(
+                                inv.span,
+                                format!(
+                                    "function macro `{}` must directly precede a function",
+                                    inv.name
+                                ),
+                            )
+                            .with_file(key));
+                        }
+                        if seen_decl {
+                            return Err(CompileError::new(
+                                inv.span,
+                                format!(
+                                    "file macro `{}` must appear at the top of the file, before any declaration",
+                                    inv.name
+                                ),
+                            )
+                            .with_file(key));
+                        }
+                    }
+
+                    let file_attrs = std::mem::take(&mut pending_attrs);
+                    for inv in &file_attrs {
+                        self.apply_macro(registry, loader, inv, None, key.clone())?;
+                    }
+
+                    seen_decl = true;
+                    g.file = key.clone();
+                    self.program.globals.push(g);
+                }
                 Item::Fn(mut f) => {
                     // Verify all pending attrs exist before splitting
                     for inv in &pending_attrs {
@@ -129,11 +169,11 @@ impl DriverState {
                             )
                             .with_file(key));
                         }
-                        if seen_fn {
+                        if seen_decl {
                             return Err(CompileError::new(
                                 inv.span,
                                 format!(
-                                    "file macro `{}` must appear at the top of the file, before any function",
+                                    "file macro `{}` must appear at the top of the file, before any declaration",
                                     inv.name
                                 ),
                             )
@@ -145,7 +185,7 @@ impl DriverState {
                         self.apply_macro(registry, loader, inv, None, key.clone())?;
                     }
 
-                    seen_fn = true;
+                    seen_decl = true;
                     f.file = key.clone();
                     let fn_idx = self.program.functions.len();
                     self.program.functions.push(f);
@@ -173,11 +213,11 @@ impl DriverState {
                     )
                     .with_file(key));
                 }
-                MacroTarget::File if seen_fn => {
+                MacroTarget::File if seen_decl => {
                     return Err(CompileError::new(
                         inv.span,
                         format!(
-                            "file macro `{}` must appear at the top of the file, before any function",
+                            "file macro `{}` must appear at the top of the file, before any declaration",
                             inv.name
                         ),
                     )

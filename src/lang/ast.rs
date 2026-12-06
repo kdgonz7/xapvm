@@ -57,6 +57,15 @@ pub struct MacroInvocation {
     pub span: Span,
 }
 
+/// A top-level global variable declaration (`let name = expr;`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalDecl {
+    pub name: String,
+    pub init: Expr,
+    pub span: Span,
+    pub file: Option<String>,
+}
+
 /// A top-level function declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FnDecl {
@@ -71,6 +80,7 @@ pub struct FnDecl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     Attr(MacroInvocation),
+    Global(GlobalDecl),
     Fn(FnDecl),
 }
 
@@ -83,6 +93,7 @@ pub struct SourceFile {
 /// Assembled program across the root file and any `#[include(...)]` files.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Program {
+    pub globals: Vec<GlobalDecl>,
     pub functions: Vec<FnDecl>,
     pub consts: BTreeMap<String, i64>,
 }

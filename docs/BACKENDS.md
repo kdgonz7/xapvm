@@ -27,10 +27,12 @@ An `ir::Module` contains:
 - `strings: Vec<String>` — deduplicated UTF-8 string table indexed by `StrId` (`u32`).
 - `functions: Vec<ir::Function>` — each with `name`, `params`, `locals` (total slots including `0..params`), and `body: Vec<ir::Op>`.
 - `entry: String` — name of the 0-parameter entry function (typically `"main"`, or overridden by `#[entry(...)]`).
+- `globals: u32` — number of global variable slots (`LoadGlobal`, `StoreGlobal`, `AddrOfGlobal`).
+- `init: Option<String>` — optional 0-parameter global initializer function run once before `entry`.
 - `memory: Option<u32>` — optional linear memory size hint from `#[memory(bytes)]` (backends like `XvmBackend` fall back to `DEFAULT_MEM_SIZE`, while legacy formats without header limits may ignore it).
 - `max_call_depth: Option<u32>` — optional call stack depth hint from `#[stack(frames)]` (`XvmBackend` falls back to `DEFAULT_CALL_DEPTH`).
 
-IR instructions (`ir::Op`) use abstract `LabelId`s for branches, function names for calls, and `StrId`s for printing strings.
+IR instructions (`ir::Op`) use abstract `LabelId`s for branches, function names for calls, `StrId`s for printing strings, and `LoadGlobal`/`StoreGlobal`/`AddrOfLocal`/`AddrOfGlobal`/`LoadRef`/`StoreRef` for globals and pass-by-reference parameters.
 
 ## Targeting an Older or Custom Bytecode Format
 

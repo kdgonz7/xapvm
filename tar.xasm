@@ -1,0 +1,39 @@
+.data
+str0: "\n"
+
+.code
+.entry __start
+__start:
+    call fn_main 0
+    halt
+
+fn_increment_count:
+    load 0
+    load 0
+    loadr
+    push 1
+    add
+    storer
+    push 0
+    ret
+
+fn_main:
+    push 0
+    store 0
+L0:
+    load 0
+    push 5
+    gt
+    not
+    jz L1
+    load 0
+    print
+    pushs str0
+    prints
+    refl 0
+    call fn_increment_count 1
+    pop
+    jmp L0
+L1:
+    push 0
+    ret

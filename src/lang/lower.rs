@@ -4,12 +4,21 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::ir::{self, LabelId, Op, StrId, UnOp};
 
-use super::ast::{Expr, FnDecl, Program, Stmt};
+use super::ast::{Expr, FnDecl, GlobalDecl, Program, Stmt};
 use super::builtins;
 use super::{CompileConfig, CompileError, Span};
 
+const INIT_FN_NAME: &str = "__xap_init";
+
+#[derive(Debug, Clone, Copy)]
+enum Binding {
+    Local(u32),
+    RefParam(u32),
+}
+
 struct ModuleCtx<'a> {
     consts: &'a BTreeMap<String, i64>,
+    global_slots: HashMap<String, u32>,
     config: &'a CompileConfig,
     warnings: &'a mut Vec<CompileError>,
     warned_disabled_assert: bool,
@@ -27,6 +36,7 @@ impl<'a> ModuleCtx<'a> {
     ) -> Self {
         Self {
             consts,
+            global_slots: HashMap::new(),
             config,
             warnings,
             warned_disabled_assert: false,
@@ -57,7 +67,7 @@ impl<'a> ModuleCtx<'a> {
 pub(crate) struct FnCtx<'a, 'm> {
     module: &'a mut ModuleCtx<'m>,
     file: Option<String>,
-    scopes: Vec<HashMap<String, u32>>,
+    scopes: Vec<HashMap<String, Binding>>,
     next_slot: u32,
     body: Vec<Op>,
 }
@@ -66,7 +76,7 @@ impl<'a, 'm> FnCtx<'a, 'm> {
     fn new(module: &'a mut ModuleCtx<'m>, decl: &FnDecl) -> Self {
         let mut root = HashMap::new();
         for (idx, p) in decl.params.iter().enumerate() {
-            root.insert(p.clone(), idx as u32);
+            root.insert(p.clone(), Binding::RefParam(idx as u32));
         }
         Self {
             module,
@@ -123,14 +133,14 @@ impl<'a, 'm> FnCtx<'a, 'm> {
     fn declare(&mut self, name: String) -> u32 {
         let slot = self.next_slot;
         self.next_slot += 1;
-        self.scopes.last_mut().unwrap().insert(name, slot);
+        self.scopes.last_mut().unwrap().insert(name, Binding::Local(slot));
         slot
     }
 
-    fn resolve_local(&self, name: &str) -> Option<u32> {
+    fn resolve_local(&self, name: &str) -> Option<Binding> {
         for scope in self.scopes.iter().rev() {
-            if let Some(&slot) = scope.get(name) {
-                return Some(slot);
+            if let Some(&binding) = scope.get(name) {
+                return Some(binding);
             }
         }
         None
@@ -151,23 +161,32 @@ impl<'a, 'm> FnCtx<'a, 'm> {
                 self.body.push(Op::StoreLocal(slot));
             }
             Stmt::Assign(name, expr, span) => {
-                let slot = match self.resolve_local(name) {
-                    Some(s) => s,
-                    None if self.module.consts.contains_key(name) => {
-                        return Err(CompileError::new(
-                            *span,
-                            format!("cannot assign to constant `{name}`"),
-                        ));
+                if let Some(binding) = self.resolve_local(name) {
+                    match binding {
+                        Binding::Local(slot) => {
+                            self.lower_expr(expr)?;
+                            self.body.push(Op::StoreLocal(slot));
+                        }
+                        Binding::RefParam(slot) => {
+                            self.body.push(Op::LoadLocal(slot));
+                            self.lower_expr(expr)?;
+                            self.body.push(Op::StoreRef);
+                        }
                     }
-                    None => {
-                        return Err(CompileError::new(
-                            *span,
-                            format!("undefined variable `{name}`"),
-                        ));
-                    }
-                };
-                self.lower_expr(expr)?;
-                self.body.push(Op::StoreLocal(slot));
+                } else if let Some(&gslot) = self.module.global_slots.get(name) {
+                    self.lower_expr(expr)?;
+                    self.body.push(Op::StoreGlobal(gslot));
+                } else if self.module.consts.contains_key(name) {
+                    return Err(CompileError::new(
+                        *span,
+                        format!("cannot assign to constant `{name}`"),
+                    ));
+                } else {
+                    return Err(CompileError::new(
+                        *span,
+                        format!("undefined variable `{name}`"),
+                    ));
+                }
             }
             Stmt::If(cond, then_b, else_b, _) => {
                 let else_lbl = self.module.fresh_label();
@@ -237,8 +256,16 @@ impl<'a, 'm> FnCtx<'a, 'm> {
                 ));
             }
             Expr::Var(name, span) => {
-                if let Some(slot) = self.resolve_local(name) {
-                    self.body.push(Op::LoadLocal(slot));
+                if let Some(binding) = self.resolve_local(name) {
+                    match binding {
+                        Binding::Local(slot) => self.body.push(Op::LoadLocal(slot)),
+                        Binding::RefParam(slot) => {
+                            self.body.push(Op::LoadLocal(slot));
+                            self.body.push(Op::LoadRef);
+                        }
+                    }
+                } else if let Some(&gslot) = self.module.global_slots.get(name) {
+                    self.body.push(Op::LoadGlobal(gslot));
                 } else if let Some(&val) = self.module.consts.get(name) {
                     self.body.push(Op::Const(val));
                 } else {
@@ -300,7 +327,7 @@ impl<'a, 'm> FnCtx<'a, 'm> {
                         ));
                     }
                     for a in args {
-                        self.lower_expr(a)?;
+                        self.lower_arg_ref(a)?;
                     }
                     self.body.push(Op::Call {
                         func: name.clone(),
@@ -311,6 +338,58 @@ impl<'a, 'm> FnCtx<'a, 'm> {
         }
         Ok(())
     }
+
+    fn lower_arg_ref(&mut self, arg: &Expr) -> Result<(), CompileError> {
+        if let Expr::Var(vname, _) = arg {
+            if let Some(binding) = self.resolve_local(vname) {
+                match binding {
+                    Binding::Local(slot) => self.body.push(Op::AddrOfLocal(slot)),
+                    Binding::RefParam(slot) => self.body.push(Op::LoadLocal(slot)),
+                }
+                return Ok(());
+            }
+            if let Some(&gslot) = self.module.global_slots.get(vname) {
+                self.body.push(Op::AddrOfGlobal(gslot));
+                return Ok(());
+            }
+        }
+        let tmp = self.alloc_temp();
+        self.lower_expr(arg)?;
+        self.body.push(Op::StoreLocal(tmp));
+        self.body.push(Op::AddrOfLocal(tmp));
+        Ok(())
+    }
+}
+
+fn lower_globals_init(
+    module: &mut ModuleCtx<'_>,
+    globals: &[GlobalDecl],
+) -> Result<Option<ir::Function>, CompileError> {
+    if globals.is_empty() {
+        return Ok(None);
+    }
+    let init_decl = FnDecl {
+        name: INIT_FN_NAME.to_string(),
+        params: Vec::new(),
+        body: Vec::new(),
+        span: Span::new(1, 1),
+        file: None,
+    };
+    let mut ctx = FnCtx::new(module, &init_decl);
+    for (slot, g) in globals.iter().enumerate() {
+        ctx.file = g.file.clone();
+        ctx.lower_expr(&g.init)
+            .map_err(|e| e.with_file(g.file.clone()))?;
+        ctx.body.push(Op::StoreGlobal(slot as u32));
+    }
+    ctx.body.push(Op::Const(0));
+    ctx.body.push(Op::Return);
+    Ok(Some(ir::Function {
+        name: INIT_FN_NAME.to_string(),
+        params: 0,
+        locals: ctx.next_slot,
+        body: ctx.body,
+    }))
 }
 
 fn lower_fn(module: &mut ModuleCtx<'_>, decl: &FnDecl) -> Result<ir::Function, CompileError> {
@@ -334,7 +413,35 @@ pub fn lower(
     warnings: &mut Vec<CompileError>,
 ) -> Result<ir::Module, CompileError> {
     let mut module = ModuleCtx::new(&program.consts, config, warnings);
+    for (idx, g) in program.globals.iter().enumerate() {
+        if program.consts.contains_key(&g.name) {
+            return Err(CompileError::new(
+                g.span,
+                format!("global variable `{}` conflicts with constant `{}`", g.name, g.name),
+            )
+            .with_file(g.file.clone()));
+        }
+        if module
+            .global_slots
+            .insert(g.name.clone(), idx as u32)
+            .is_some()
+        {
+            return Err(CompileError::new(
+                g.span,
+                format!("duplicate global variable `{}`", g.name),
+            )
+            .with_file(g.file.clone()));
+        }
+    }
+
     for f in &program.functions {
+        if f.name == INIT_FN_NAME {
+            return Err(CompileError::new(
+                f.span,
+                format!("function name `{INIT_FN_NAME}` is reserved"),
+            )
+            .with_file(f.file.clone()));
+        }
         if builtins::is_builtin(&f.name) {
             return Err(CompileError::new(
                 f.span,
@@ -377,7 +484,13 @@ pub fn lower(
         _ => {}
     }
 
-    let mut functions = Vec::with_capacity(program.functions.len());
+    let mut functions = Vec::with_capacity(program.functions.len() + 1);
+    let init = if let Some(init_fn) = lower_globals_init(&mut module, &program.globals)? {
+        functions.push(init_fn);
+        Some(INIT_FN_NAME.to_string())
+    } else {
+        None
+    };
     for f in &program.functions {
         functions.push(lower_fn(&mut module, f)?);
     }
@@ -386,6 +499,8 @@ pub fn lower(
         strings: module.strings,
         functions,
         entry: config.entry.clone(),
+        globals: program.globals.len() as u32,
+        init,
         memory: config.memory,
         max_call_depth: config.stack,
     })
@@ -576,5 +691,90 @@ mod tests {
             .compile("fn f(a) { return a; } fn main() { return f(1, 2); }")
             .unwrap_err();
         assert!(err2.message.contains("expects 1 argument(s), got 2"));
+    }
+
+    #[test]
+    fn globals_read_write_and_errors() {
+        let (stdout, _) = run_xap(
+            r#"
+            #[const(BASE, 10)]
+            let g = BASE + 2;
+            let h = g * 3;
+            fn bump() {
+                g = g + 1;
+            }
+            fn main() {
+                println(g, " ", h);
+                bump();
+                println(g);
+                let g = 999;
+                println(g);
+            }
+            "#,
+        );
+        assert_eq!(stdout, "12 36\n13\n999\n");
+
+        let comp = Compiler::new();
+        let err_dup = comp.compile("let x = 1;\nlet x = 2;\nfn main() {}").unwrap_err();
+        assert!(err_dup.message.contains("duplicate global variable `x`"));
+
+        let err_const = comp
+            .compile("#[const(C, 1)]\nlet C = 2;\nfn main() {}")
+            .unwrap_err();
+        assert!(err_const.message.contains("conflicts with constant `C`"));
+
+        let err_file_macro = comp
+            .compile("let g = 1;\n#[const(C, 2)]\nfn main() {}")
+            .unwrap_err();
+        assert!(err_file_macro.message.contains("must appear at the top of the file"));
+
+        let err_fn_macro = comp.compile("#[trace]\nlet g = 1;\nfn main() {}").unwrap_err();
+        assert!(err_fn_macro.message.contains("must directly precede a function"));
+    }
+
+    #[test]
+    fn pass_by_reference_and_rvalues() {
+        let (stdout, _) = run_xap(
+            r#"
+            let g = 50;
+            fn add_one(given) {
+                given = given + 1;
+            }
+            fn add_two(v) {
+                add_one(v);
+                add_one(v);
+            }
+            fn swap(a, b) {
+                let tmp = a;
+                a = b;
+                b = tmp;
+            }
+            fn shadow_param(p) {
+                let p = 777;
+                return p;
+            }
+            fn fact(n) {
+                if n <= 1 { return 1; }
+                return n * fact(n - 1);
+            }
+            fn main() {
+                let x = 10;
+                add_one(x);
+                println(x);
+                add_two(x);
+                println(x);
+                add_one(g);
+                println(g);
+                let a = 1;
+                let b = 2;
+                swap(a, b);
+                println(a, " ", b);
+                add_one(5);
+                println(shadow_param(x), " ", x);
+                println(fact(5));
+            }
+            "#,
+        );
+        assert_eq!(stdout, "11\n13\n51\n2 1\n777 13\n120\n");
     }
 }

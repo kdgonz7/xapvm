@@ -66,6 +66,18 @@ pub enum Instr {
     Print,
     /// Pop `len`, pop `addr`, write UTF-8 lossy slice `memory[addr..addr+len]`.
     PrintS,
+    /// Push global slot `slot`.
+    LoadG(u16),
+    /// Pop value and store into global slot `slot` (grows globals if needed).
+    StoreG(u16),
+    /// Push a reference to local slot `slot` in the current call frame.
+    RefLocal(u16),
+    /// Push a reference to global slot `slot`.
+    RefGlobal(u16),
+    /// Pop a reference and push the referenced `i64` value.
+    LoadRef,
+    /// Pop value, pop reference, and store the value at the referenced slot.
+    StoreRef,
 }
 
 /// A compiled VM program consisting of a data segment, instruction list,
@@ -104,6 +116,8 @@ pub enum VmError {
     DivByZero { pc: usize },
     BadJump { pc: usize, target: u32 },
     BadLocal { pc: usize, slot: u16 },
+    BadGlobal { pc: usize, slot: u16 },
+    BadRef { pc: usize },
     MemOutOfBounds { pc: usize, addr: i64 },
     CallStackOverflow { limit: u32 },
     ReturnOutsideCall { pc: usize },
@@ -117,6 +131,10 @@ impl fmt::Display for VmError {
             VmError::DivByZero { pc } => write!(f, "division by zero at pc={pc}"),
             VmError::BadJump { pc, target } => write!(f, "bad jump target {target} at pc={pc}"),
             VmError::BadLocal { pc, slot } => write!(f, "uninitialized local slot {slot} at pc={pc}"),
+            VmError::BadGlobal { pc, slot } => {
+                write!(f, "uninitialized global slot {slot} at pc={pc}")
+            }
+            VmError::BadRef { pc } => write!(f, "invalid or dangling reference at pc={pc}"),
             VmError::MemOutOfBounds { pc, addr } => {
                 write!(f, "memory access out of bounds (addr={addr}) at pc={pc}")
             }
@@ -147,6 +165,7 @@ pub struct Vm<'a> {
     stack: Vec<i64>,
     memory: Vec<u8>,
     frames: Vec<Frame>,
+    globals: Vec<i64>,
 }
 
 impl<'a> Vm<'a> {
@@ -169,6 +188,7 @@ impl<'a> Vm<'a> {
             stack: Vec::new(),
             memory,
             frames: vec![root],
+            globals: Vec::new(),
         }
     }
 
@@ -383,6 +403,74 @@ impl<'a> Vm<'a> {
                     out.write_all(s.as_bytes())
                         .map_err(|e| VmError::Io(e.to_string()))?;
                 }
+                Instr::LoadG(slot) => {
+                    let val = *self
+                        .globals
+                        .get(slot as usize)
+                        .ok_or(VmError::BadGlobal { pc, slot })?;
+                    self.stack.push(val);
+                }
+                Instr::StoreG(slot) => {
+                    let val = self.pop(pc)?;
+                    let idx = slot as usize;
+                    if idx >= self.globals.len() {
+                        self.globals.resize(idx + 1, 0);
+                    }
+                    self.globals[idx] = val;
+                }
+                Instr::RefLocal(slot) => {
+                    let frame_idx = self.frames.len() - 1;
+                    let frame = &mut self.frames[frame_idx];
+                    let idx = slot as usize;
+                    if idx >= frame.locals.len() {
+                        frame.locals.resize(idx + 1, 0);
+                    }
+                    let encoded = ((frame_idx as i64) << 16) | (slot as i64);
+                    self.stack.push(encoded);
+                }
+                Instr::RefGlobal(slot) => {
+                    let idx = slot as usize;
+                    if idx >= self.globals.len() {
+                        self.globals.resize(idx + 1, 0);
+                    }
+                    self.stack.push(-(slot as i64) - 1);
+                }
+                Instr::LoadRef => {
+                    let r = self.pop(pc)?;
+                    let val = if r < 0 {
+                        let idx = usize::try_from(-(r as i128) - 1)
+                            .map_err(|_| VmError::BadRef { pc })?;
+                        *self.globals.get(idx).ok_or(VmError::BadRef { pc })?
+                    } else {
+                        let frame_idx = (r >> 16) as usize;
+                        let slot = (r & 0xFFFF) as usize;
+                        *self
+                            .frames
+                            .get(frame_idx)
+                            .and_then(|f| f.locals.get(slot))
+                            .ok_or(VmError::BadRef { pc })?
+                    };
+                    self.stack.push(val);
+                }
+                Instr::StoreRef => {
+                    let val = self.pop(pc)?;
+                    let r = self.pop(pc)?;
+                    if r < 0 {
+                        let idx = usize::try_from(-(r as i128) - 1)
+                            .map_err(|_| VmError::BadRef { pc })?;
+                        let cell = self.globals.get_mut(idx).ok_or(VmError::BadRef { pc })?;
+                        *cell = val;
+                    } else {
+                        let frame_idx = (r >> 16) as usize;
+                        let slot = (r & 0xFFFF) as usize;
+                        let cell = self
+                            .frames
+                            .get_mut(frame_idx)
+                            .and_then(|f| f.locals.get_mut(slot))
+                            .ok_or(VmError::BadRef { pc })?;
+                        *cell = val;
+                    }
+                }
             }
         }
         Ok(())
@@ -461,5 +549,60 @@ mod tests {
         let mut vm = Vm::new(&prog);
         vm.run(&mut Vec::new()).unwrap();
         assert_eq!(vm.stack(), &[b'A' as i64]);
+    }
+
+    #[test]
+    fn globals_and_references() {
+        // Store 10 in global 0, pass ref to global 0 and ref to local 0 to fn at pc 9
+        let code = vec![
+            Instr::Push(10),
+            Instr::StoreG(0),
+            Instr::Push(20),
+            Instr::Store(0),
+            Instr::RefGlobal(0),
+            Instr::RefLocal(0),
+            Instr::Call(9, 2),
+            Instr::Pop,
+            Instr::Halt,
+            // fn(r0, r1): *r0 += 5; *r1 += 7; return *r0 + *r1
+            Instr::Load(0),
+            Instr::Load(0),
+            Instr::LoadRef,
+            Instr::Push(5),
+            Instr::Add,
+            Instr::StoreRef,
+            Instr::Load(1),
+            Instr::Load(1),
+            Instr::LoadRef,
+            Instr::Push(7),
+            Instr::Add,
+            Instr::StoreRef,
+            Instr::LoadG(0),
+            Instr::Load(0),
+            Instr::Add,
+            Instr::Ret,
+        ];
+        let prog = Program::new(vec![], code, 0);
+        let mut vm = Vm::new(&prog);
+        vm.run(&mut Vec::new()).unwrap();
+        assert_eq!(vm.globals, vec![15]);
+        assert_eq!(vm.frames[0].locals, vec![27]);
+    }
+
+    #[test]
+    fn dangling_ref_returns_bad_ref() {
+        // Call fn at pc 4 that returns RefLocal(0), then main tries LoadRef on it
+        let code = vec![
+            Instr::Call(3, 0),
+            Instr::LoadRef,
+            Instr::Halt,
+            Instr::Push(42),
+            Instr::Store(0),
+            Instr::RefLocal(0),
+            Instr::Ret,
+        ];
+        let prog = Program::new(vec![], code, 0);
+        let mut vm = Vm::new(&prog);
+        assert_eq!(vm.run(&mut Vec::new()), Err(VmError::BadRef { pc: 1 }));
     }
 }

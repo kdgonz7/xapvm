@@ -112,6 +112,24 @@ pub fn encode(program: &Program) -> Vec<u8> {
             Instr::St8 => out.push(22),
             Instr::Print => out.push(23),
             Instr::PrintS => out.push(24),
+            Instr::LoadG(slot) => {
+                out.push(25);
+                out.extend_from_slice(&slot.to_le_bytes());
+            }
+            Instr::StoreG(slot) => {
+                out.push(26);
+                out.extend_from_slice(&slot.to_le_bytes());
+            }
+            Instr::RefLocal(slot) => {
+                out.push(27);
+                out.extend_from_slice(&slot.to_le_bytes());
+            }
+            Instr::RefGlobal(slot) => {
+                out.push(28);
+                out.extend_from_slice(&slot.to_le_bytes());
+            }
+            Instr::LoadRef => out.push(29),
+            Instr::StoreRef => out.push(30),
         }
     }
 
@@ -228,6 +246,12 @@ fn decode_body(
             22 => Instr::St8,
             23 => Instr::Print,
             24 => Instr::PrintS,
+            25 => Instr::LoadG(r.read_u16()?),
+            26 => Instr::StoreG(r.read_u16()?),
+            27 => Instr::RefLocal(r.read_u16()?),
+            28 => Instr::RefGlobal(r.read_u16()?),
+            29 => Instr::LoadRef,
+            30 => Instr::StoreRef,
             other => return Err(DecodeError::UnknownOpcode(other)),
         };
         code.push(instr);
@@ -283,6 +307,12 @@ mod tests {
                 Instr::St8,
                 Instr::Print,
                 Instr::PrintS,
+                Instr::LoadG(0),
+                Instr::StoreG(1),
+                Instr::RefLocal(2),
+                Instr::RefGlobal(3),
+                Instr::LoadRef,
+                Instr::StoreRef,
             ],
         };
         let bytes = encode(&prog);

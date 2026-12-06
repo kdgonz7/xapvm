@@ -1,11 +1,12 @@
-let count = 0;
-
-fn increment_count() {
-    count = count + 1;
+fn increment_count(given) {
+    given = given + 1;
 }
 
 fn main() {
-    while (count < 5) {
-        increment_count();
+    let count = 0;
+
+    while (count <= 5) {
+        println(count);
+        increment_count(count);
     }
 }

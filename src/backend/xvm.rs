@@ -45,11 +45,21 @@ impl Backend for XvmBackend {
             str_slices.push((addr, len));
         }
 
-        // Prologue at index 0: Call(entry, 0), Halt
+        // Prologue at index 0: [Call(init, 0), Pop,] Call(entry, 0), Halt
         let mut code: Vec<Instr> = Vec::new();
         let mut fixups: Vec<Fixup> = Vec::new();
         let mut func_addrs: HashMap<&str, u32> = HashMap::new();
         let mut label_addrs: HashMap<LabelId, u32> = HashMap::new();
+
+        if let Some(ref init_fn) = module.init {
+            fixups.push(Fixup::Call {
+                instr_idx: code.len(),
+                func: init_fn.clone(),
+                argc: 0,
+            });
+            code.push(Instr::Call(0, 0));
+            code.push(Instr::Pop);
+        }
 
         fixups.push(Fixup::Call {
             instr_idx: code.len(),
@@ -79,6 +89,32 @@ impl Backend for XvmBackend {
                         })?;
                         code.push(Instr::Store(slot));
                     }
+                    Op::LoadGlobal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("global slot {slot} exceeds u16::MAX"))
+                        })?;
+                        code.push(Instr::LoadG(slot));
+                    }
+                    Op::StoreGlobal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("global slot {slot} exceeds u16::MAX"))
+                        })?;
+                        code.push(Instr::StoreG(slot));
+                    }
+                    Op::AddrOfLocal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("local slot {slot} exceeds u16::MAX"))
+                        })?;
+                        code.push(Instr::RefLocal(slot));
+                    }
+                    Op::AddrOfGlobal(slot) => {
+                        let slot = u16::try_from(*slot).map_err(|_| {
+                            GenError(format!("global slot {slot} exceeds u16::MAX"))
+                        })?;
+                        code.push(Instr::RefGlobal(slot));
+                    }
+                    Op::LoadRef => code.push(Instr::LoadRef),
+                    Op::StoreRef => code.push(Instr::StoreRef),
                     Op::Pop => code.push(Instr::Pop),
                     Op::Dup => code.push(Instr::Dup),
                     Op::Bin(bin) => match bin {
