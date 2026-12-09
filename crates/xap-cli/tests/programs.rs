@@ -101,4 +101,12 @@ fn xap_programs() {
         run_xap_file("algo.xap"),
         "0\n1\n2\n3\n4\n5\n"
     );
+    assert_eq!(
+        run_xap_file("gc_demo.xap"),
+        "arr: 10 40\ncollected: 1, live: 3\nnested: 777, byte: 90\nafter free collect: 1, live: 0\n"
+    );
+    assert_eq!(
+        run_xap_file("threads_demo.xap"),
+        "shared_sum = 50, buf[0] = 50\njoined = 50, live = 1\n"
+    );
 }

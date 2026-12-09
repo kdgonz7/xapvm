@@ -11,7 +11,7 @@ Target-independent Intermediate Representation (IR) and structural validator for
 - `Module` — complete IR unit holding `strings: Vec<String>`, `functions: Vec<Function>`, `entry: String`, `globals: u32`, `init: Option<String>`, and optional runtime hints (`memory`, `max_call_depth`).
 - `Module::validate(&self) -> Result<(), String>` — checks module-wide label uniqueness, jump target existence, function existence and argument arity, `StrId` bounds, local/global slot bounds, and 0-parameter `entry` / `init` invariants.
 - `Function` — `name`, `params`, `locals`, and `body: Vec<Op>`.
-- `Op` — stack-oriented IR instructions including constants, locals/globals, reference operations (`AddrOfLocal`, `AddrOfGlobal`, `LoadRef`, `StoreRef`), arithmetic/comparisons (`BinOp`, `UnOp`), structured branches (`Label`, `Jump`, `JumpIfZero`, `JumpIfNotZero`), `Call`, `Return`, `PrintInt`, `PrintStr`, and `Halt`.
+- `Op` — stack-oriented IR instructions including constants, locals/globals, reference operations (`AddrOfLocal`, `AddrOfGlobal`, `LoadRef`, `StoreRef`), GC heap operations (`Alloc`, `Free`, `HLoad8`, `HStore8`, `HLoad64`, `HStore64`, `HLen`, `GcCollect`, `GcLive`), threading/mutexes (`Spawn`, `Join`, `Yield`, `MutexNew`, `MutexLock`, `MutexUnlock`), arithmetic/comparisons (`BinOp`, `UnOp`), structured branches (`Label`, `Jump`, `JumpIfZero`, `JumpIfNotZero`), `Call`, `Return`, `PrintInt`, `PrintStr`, and `Halt`.
 
 ## Usage
 

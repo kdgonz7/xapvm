@@ -21,7 +21,7 @@ Frontend compiler for the **Xap** programming language: lexer, parser, AST, file
 - [`src/macros.rs`](src/macros.rs) — `Macro` trait, `MacroTarget` (`File` | `Function`), `MacroRegistry`, and `MacroContext`.
 - [`src/builtin_macros.rs`](src/builtin_macros.rs) — built-in macros: `include`, `const`, `entry`, `target`, `memory`, `stack`, `feature`, `trace`, and `deprecated`.
 - [`src/driver.rs`](src/driver.rs) — multi-file include deduplication, macro target splitting, and error/warning file attribution.
-- [`src/builtins.rs`](src/builtins.rs) — built-in functions: `print`, `println`, `assert`, `max`, `min`.
+- [`src/builtins.rs`](src/builtins.rs) — built-in functions: `print`, `println`, `assert`, `max`, `min`, `gc.*` (`alloc`, `free`, `read`, `write`, `read8`, `write8`, `len`, `collect`, `live`), `thread.*` (`spawn`, `join`, `yield`), and `mutex.*` (`new`, `lock`, `unlock`).
 - [`src/lower.rs`](src/lower.rs) — lowers globals (with `__xap_init`), pass-by-reference parameters, locals, constants, and control flow to `xap_ir::Module`.
 
 ## Extending

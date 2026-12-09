@@ -1,0 +1,21 @@
+// mem.xap - Typed i64 array helpers built on top of gc.alloc / gc.read / gc.write / gc.free.
+
+fn array_new(len) {
+    return gc.alloc(len * 8);
+}
+
+fn array_len(arr) {
+    return gc.len(arr) / 8;
+}
+
+fn array_get(arr, idx) {
+    return gc.read(arr, idx * 8);
+}
+
+fn array_set(arr, idx, val) {
+    gc.write(arr, idx * 8, val);
+}
+
+fn array_free(arr) {
+    gc.free(arr);
+}

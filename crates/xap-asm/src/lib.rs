@@ -482,6 +482,70 @@ pub fn assemble(src: &str) -> Result<Program, AsmError> {
                 expect_argc(0)?;
                 code.push(Instr::StoreRef);
             }
+            "alloc" => {
+                expect_argc(0)?;
+                code.push(Instr::Alloc);
+            }
+            "free" => {
+                expect_argc(0)?;
+                code.push(Instr::Free);
+            }
+            "hload8" => {
+                expect_argc(0)?;
+                code.push(Instr::HLoad8);
+            }
+            "hstore8" => {
+                expect_argc(0)?;
+                code.push(Instr::HStore8);
+            }
+            "hload64" => {
+                expect_argc(0)?;
+                code.push(Instr::HLoad64);
+            }
+            "hstore64" => {
+                expect_argc(0)?;
+                code.push(Instr::HStore64);
+            }
+            "hlen" => {
+                expect_argc(0)?;
+                code.push(Instr::HLen);
+            }
+            "gccollect" => {
+                expect_argc(0)?;
+                code.push(Instr::GcCollect);
+            }
+            "gclive" => {
+                expect_argc(0)?;
+                code.push(Instr::GcLive);
+            }
+            "spawn" => {
+                expect_argc(2)?;
+                let target = resolve_code_label(args[0])?;
+                let argc: u8 = args[1]
+                    .parse()
+                    .map_err(|_| err(line_no, format!("invalid argc `{}`", args[1])))?;
+                code.push(Instr::Spawn(target, argc));
+            }
+            "join" => {
+                expect_argc(0)?;
+                code.push(Instr::Join);
+            }
+            "yield" => {
+                expect_argc(0)?;
+                code.push(Instr::Yield);
+            }
+            "mutexnew" => {
+                expect_argc(0)?;
+                code.push(Instr::MutexNew);
+            }
+            "mutexlock" => {
+                expect_argc(0)?;
+                code.push(Instr::MutexLock);
+            }
+            "mutexunlock" => {
+                expect_argc(0)?;
+                code.push(Instr::MutexUnlock);
+            }
             other => {
                 return Err(err(line_no, format!("unknown instruction `{other}`")));
             }

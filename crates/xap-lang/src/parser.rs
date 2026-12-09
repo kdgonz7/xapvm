@@ -355,7 +355,13 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident(name) => {
                 self.advance();
-                if self.eat(&TokenKind::LParen) {
+                if self.eat(&TokenKind::Dot) {
+                    let (member, _) = self.expect_ident("member name")?;
+                    self.expect(&TokenKind::LParen, "`(`")?;
+                    let args = self.parse_arg_list(&TokenKind::RParen)?;
+                    self.expect(&TokenKind::RParen, "`)`")?;
+                    Ok(Expr::Call(format!("{name}.{member}"), args, tok.span))
+                } else if self.eat(&TokenKind::LParen) {
                     let args = self.parse_arg_list(&TokenKind::RParen)?;
                     self.expect(&TokenKind::RParen, "`)`")?;
                     Ok(Expr::Call(name, args, tok.span))
@@ -390,7 +396,7 @@ mod tests {
 
     #[test]
     fn parses_attrs_globals_functions_and_builtin_calls() {
-        let src = "#[const(A, 1)]\r\nlet g = 10;\r\n#[trace]\r\nfn add(a, b) {\r\n  return a + b;\r\n}\r\nfn main() {\r\n  let x = max(1, 2);\r\n  println(add(x, 3));\r\n}\r\n";
+        let src = "#[const(A, 1)]\r\nlet g = 10;\r\n#[trace]\r\nfn add(a, b) {\r\n  return a + b;\r\n}\r\nfn main() {\r\n  let x = max(1, 2);\r\n  let m = gc.alloc(64);\r\n  let t = thread.spawn(add, x, 3);\r\n  println(add(x, 3), m, t);\r\n}\r\n";
         let toks = lex(src).unwrap();
         let file = parse(&toks).unwrap();
         assert_eq!(file.items.len(), 5);

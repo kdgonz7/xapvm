@@ -77,6 +77,20 @@ Built-in functions cannot be redefined by user `fn` declarations:
   - Active only when `#[feature(asserts)]` is enabled at the top of the file; if false, prints `"assertion failed: <msg>\n"` (default `"<expr>"`) and halts.
   - Without `#[feature(asserts)]`, emits no code (does not evaluate `cond`) and produces a compiler warning on the first `assert` call.
 - `max(a, b)` / `min(a, b)`: evaluate `a` and `b` exactly once and return the larger/smaller `i64`.
+- **Garbage-Collected Heap (`gc.*`)**:
+  - `gc.alloc(size)` -> allocates a zero-initialized, variable-sized heap block and returns a tagged handle (`i64`). Automatic mark-and-sweep collection runs when the allocation threshold is reached, and any 8-byte aligned handle stored inside a live block is traced transitively.
+  - `gc.free(handle)` -> explicitly frees a block immediately (void).
+  - `gc.read(handle, offset)` / `gc.write(handle, offset, val)` -> 64-bit little-endian `i64` load/store inside a block.
+  - `gc.read8(handle, offset)` / `gc.write8(handle, offset, val)` -> single-byte load/store inside a block.
+  - `gc.len(handle)` -> returns the byte length of the block.
+  - `gc.collect()` -> triggers a stop-the-world mark-and-sweep collection across all active threads and globals, returning the number of freed blocks.
+  - `gc.live()` -> returns the number of currently live heap blocks.
+- **OS Threading & Synchronization (`thread.*`, `mutex.*`)**:
+  - `thread.spawn(fn_name, args...)` -> spawns a real OS thread running `fn_name(args...)` and returns a `tid` handle (`args` are passed by value into the new thread's own frame).
+  - `thread.join(tid)` -> blocks until thread `tid` finishes and returns its `i64` return value.
+  - `thread.yield()` -> yields the OS thread and polls the GC safepoint.
+  - `mutex.new()` -> creates a new mutex and returns its `mid`.
+  - `mutex.lock(mid)` / `mutex.unlock(mid)` -> acquires/releases mutex `mid` (blocking safely while parked for GC).
 
 ### Adding a Built-in Function
 

@@ -22,6 +22,7 @@ impl XvmBackend {
 enum Fixup {
     Jump { instr_idx: usize, label: LabelId },
     Call { instr_idx: usize, func: String, argc: u8 },
+    Spawn { instr_idx: usize, func: String, argc: u8 },
 }
 
 impl Backend for XvmBackend {
@@ -192,11 +193,36 @@ impl Backend for XvmBackend {
                         code.push(Instr::PrintS);
                     }
                     Op::Halt => code.push(Instr::Halt),
+                    Op::Alloc => code.push(Instr::Alloc),
+                    Op::Free => code.push(Instr::Free),
+                    Op::HLoad8 => code.push(Instr::HLoad8),
+                    Op::HStore8 => code.push(Instr::HStore8),
+                    Op::HLoad64 => code.push(Instr::HLoad64),
+                    Op::HStore64 => code.push(Instr::HStore64),
+                    Op::HLen => code.push(Instr::HLen),
+                    Op::GcCollect => code.push(Instr::GcCollect),
+                    Op::GcLive => code.push(Instr::GcLive),
+                    Op::Spawn { func: callee, argc } => {
+                        let argc_u8 = u8::try_from(*argc).map_err(|_| {
+                            GenError(format!("spawn `{callee}` has {argc} args (max 255)"))
+                        })?;
+                        fixups.push(Fixup::Spawn {
+                            instr_idx: code.len(),
+                            func: callee.clone(),
+                            argc: argc_u8,
+                        });
+                        code.push(Instr::Spawn(0, argc_u8));
+                    }
+                    Op::Join => code.push(Instr::Join),
+                    Op::Yield => code.push(Instr::Yield),
+                    Op::MutexNew => code.push(Instr::MutexNew),
+                    Op::MutexLock => code.push(Instr::MutexLock),
+                    Op::MutexUnlock => code.push(Instr::MutexUnlock),
                 }
             }
         }
 
-        // Patch jump and call fixups.
+        // Patch jump, call, and spawn fixups.
         for fix in fixups {
             match fix {
                 Fixup::Jump { instr_idx, label } => {
@@ -217,6 +243,16 @@ impl Backend for XvmBackend {
                         .get(func.as_str())
                         .ok_or_else(|| GenError(format!("unresolved function `{func}`")))?;
                     code[instr_idx] = Instr::Call(target, argc);
+                }
+                Fixup::Spawn {
+                    instr_idx,
+                    func,
+                    argc,
+                } => {
+                    let target = *func_addrs
+                        .get(func.as_str())
+                        .ok_or_else(|| GenError(format!("unresolved function `{func}`")))?;
+                    code[instr_idx] = Instr::Spawn(target, argc);
                 }
             }
         }

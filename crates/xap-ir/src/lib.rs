@@ -57,6 +57,21 @@ pub enum Op {
     PrintInt,
     PrintStr(StrId),
     Halt,
+    Alloc,
+    Free,
+    HLoad8,
+    HStore8,
+    HLoad64,
+    HStore64,
+    HLen,
+    GcCollect,
+    GcLive,
+    Spawn { func: String, argc: u32 },
+    Join,
+    Yield,
+    MutexNew,
+    MutexLock,
+    MutexUnlock,
 }
 
 /// A compiled IR function.
@@ -168,21 +183,23 @@ impl Module {
                             f.name
                         ));
                     }
-                    Op::Call { func, argc } => match func_params.get(func.as_str()) {
-                        None => {
-                            return Err(format!(
-                                "function `{}` calls undefined function `{func}`",
-                                f.name
-                            ));
+                    Op::Call { func, argc } | Op::Spawn { func, argc } => {
+                        match func_params.get(func.as_str()) {
+                            None => {
+                                return Err(format!(
+                                    "function `{}` references undefined function `{func}`",
+                                    f.name
+                                ));
+                            }
+                            Some(&expected) if expected != *argc => {
+                                return Err(format!(
+                                    "function `{}` passes {argc} arg(s) to `{func}`, expected {expected}",
+                                    f.name
+                                ));
+                            }
+                            _ => {}
                         }
-                        Some(&expected) if expected != *argc => {
-                            return Err(format!(
-                                "function `{}` calls `{func}` with {argc} arg(s), expected {expected}",
-                                f.name
-                            ));
-                        }
-                        _ => {}
-                    },
+                    }
                     Op::PrintStr(id) if (*id as usize) >= str_count => {
                         return Err(format!(
                             "function `{}` references out-of-range StrId {id}",

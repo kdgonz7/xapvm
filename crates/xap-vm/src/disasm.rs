@@ -39,7 +39,11 @@ pub fn disassemble(program: &Program) -> String {
     labels.insert(program.entry as usize);
     for instr in &program.code {
         match *instr {
-            Instr::Jmp(t) | Instr::Jz(t) | Instr::Jnz(t) | Instr::Call(t, _) => {
+            Instr::Jmp(t)
+            | Instr::Jz(t)
+            | Instr::Jnz(t)
+            | Instr::Call(t, _)
+            | Instr::Spawn(t, _) => {
                 labels.insert(t as usize);
             }
             _ => {}
@@ -93,6 +97,21 @@ pub fn disassemble(program: &Program) -> String {
             Instr::RefGlobal(s) => format!("refg {s}"),
             Instr::LoadRef => "loadr".to_string(),
             Instr::StoreRef => "storer".to_string(),
+            Instr::Alloc => "alloc".to_string(),
+            Instr::Free => "free".to_string(),
+            Instr::HLoad8 => "hload8".to_string(),
+            Instr::HStore8 => "hstore8".to_string(),
+            Instr::HLoad64 => "hload64".to_string(),
+            Instr::HStore64 => "hstore64".to_string(),
+            Instr::HLen => "hlen".to_string(),
+            Instr::GcCollect => "gccollect".to_string(),
+            Instr::GcLive => "gclive".to_string(),
+            Instr::Spawn(t, argc) => format!("spawn L{t} {argc}"),
+            Instr::Join => "join".to_string(),
+            Instr::Yield => "yield".to_string(),
+            Instr::MutexNew => "mutexnew".to_string(),
+            Instr::MutexLock => "mutexlock".to_string(),
+            Instr::MutexUnlock => "mutexunlock".to_string(),
         };
         let _ = writeln!(out, "    {line}");
     }

@@ -130,6 +130,25 @@ pub fn encode(program: &Program) -> Vec<u8> {
             }
             Instr::LoadRef => out.push(29),
             Instr::StoreRef => out.push(30),
+            Instr::Alloc => out.push(31),
+            Instr::Free => out.push(32),
+            Instr::HLoad8 => out.push(33),
+            Instr::HStore8 => out.push(34),
+            Instr::HLoad64 => out.push(35),
+            Instr::HStore64 => out.push(36),
+            Instr::HLen => out.push(37),
+            Instr::GcCollect => out.push(38),
+            Instr::GcLive => out.push(39),
+            Instr::Spawn(addr, argc) => {
+                out.push(40);
+                out.extend_from_slice(&addr.to_le_bytes());
+                out.push(argc);
+            }
+            Instr::Join => out.push(41),
+            Instr::Yield => out.push(42),
+            Instr::MutexNew => out.push(43),
+            Instr::MutexLock => out.push(44),
+            Instr::MutexUnlock => out.push(45),
         }
     }
 
@@ -252,6 +271,25 @@ fn decode_body(
             28 => Instr::RefGlobal(r.read_u16()?),
             29 => Instr::LoadRef,
             30 => Instr::StoreRef,
+            31 => Instr::Alloc,
+            32 => Instr::Free,
+            33 => Instr::HLoad8,
+            34 => Instr::HStore8,
+            35 => Instr::HLoad64,
+            36 => Instr::HStore64,
+            37 => Instr::HLen,
+            38 => Instr::GcCollect,
+            39 => Instr::GcLive,
+            40 => {
+                let addr = r.read_u32()?;
+                let argc = r.read_u8()?;
+                Instr::Spawn(addr, argc)
+            }
+            41 => Instr::Join,
+            42 => Instr::Yield,
+            43 => Instr::MutexNew,
+            44 => Instr::MutexLock,
+            45 => Instr::MutexUnlock,
             other => return Err(DecodeError::UnknownOpcode(other)),
         };
         code.push(instr);
@@ -313,6 +351,21 @@ mod tests {
                 Instr::RefGlobal(3),
                 Instr::LoadRef,
                 Instr::StoreRef,
+                Instr::Alloc,
+                Instr::Free,
+                Instr::HLoad8,
+                Instr::HStore8,
+                Instr::HLoad64,
+                Instr::HStore64,
+                Instr::HLen,
+                Instr::GcCollect,
+                Instr::GcLive,
+                Instr::Spawn(5, 1),
+                Instr::Join,
+                Instr::Yield,
+                Instr::MutexNew,
+                Instr::MutexLock,
+                Instr::MutexUnlock,
             ],
         };
         let bytes = encode(&prog);

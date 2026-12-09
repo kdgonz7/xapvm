@@ -1,0 +1,39 @@
+// gc_demo.xap - Demonstrates GC heap allocation, lib/mem.xap typed arrays, nested block tracing, and explicit freeing.
+
+#[include("lib/mem.xap")]
+
+fn allocate_discarded() {
+    let tmp = gc.alloc(64);
+    gc.write(tmp, 0, 42);
+}
+
+fn main() {
+    let arr = array_new(4);
+    let i = 0;
+    while i < array_len(arr) {
+        array_set(arr, i, (i + 1) * 10);
+        i = i + 1;
+    }
+    println("arr: ", array_get(arr, 0), " ", array_get(arr, 3));
+
+    let box_blk = gc.alloc(16);
+    let inner = gc.alloc(8);
+    gc.write(inner, 0, 777);
+    gc.write(box_blk, 0, inner);
+    gc.write8(box_blk, 8, 90);
+
+    allocate_discarded();
+    let freed = gc.collect();
+    println("collected: ", freed, ", live: ", gc.live());
+
+    let restored = gc.read(box_blk, 0);
+    println("nested: ", gc.read(restored, 0), ", byte: ", gc.read8(box_blk, 8));
+
+    // Drop all remaining roots to `inner` and explicitly free `arr` and `box_blk`.
+    restored = 0;
+    inner = 0;
+    array_free(arr);
+    gc.free(box_blk);
+    let freed2 = gc.collect();
+    println("after free collect: ", freed2, ", live: ", gc.live());
+}

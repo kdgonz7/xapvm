@@ -1,0 +1,37 @@
+// threads_demo.xap - Demonstrates OS threads, mutex synchronization, shared heap blocks, and stop-the-world GC.
+
+let shared_sum = 0;
+let lock = 0;
+
+fn worker(count, buf) {
+    let i = 0;
+    while i < count {
+        mutex.lock(lock);
+        shared_sum = shared_sum + 1;
+        gc.write(buf, 0, gc.read(buf, 0) + 1);
+        mutex.unlock(lock);
+
+        let scratch = gc.alloc(16);
+        gc.write(scratch, 0, i);
+        thread.yield();
+        i = i + 1;
+    }
+    return count;
+}
+
+fn main() {
+    lock = mutex.new();
+    let buf = gc.alloc(8);
+
+    let t1 = thread.spawn(worker, 25, buf);
+    let t2 = thread.spawn(worker, 25, buf);
+
+    gc.collect();
+
+    let r1 = thread.join(t1);
+    let r2 = thread.join(t2);
+    gc.collect();
+
+    println("shared_sum = ", shared_sum, ", buf[0] = ", gc.read(buf, 0));
+    println("joined = ", r1 + r2, ", live = ", gc.live());
+}

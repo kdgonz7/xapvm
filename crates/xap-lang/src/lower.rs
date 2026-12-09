@@ -9,6 +9,7 @@ use super::builtins;
 use super::{CompileConfig, CompileError, Span};
 
 const INIT_FN_NAME: &str = "__xap_init";
+const SPAWN_PREFIX: &str = "__spawn_";
 
 #[derive(Debug, Clone, Copy)]
 enum Binding {
@@ -26,6 +27,7 @@ struct ModuleCtx<'a> {
     string_map: HashMap<String, StrId>,
     next_label: LabelId,
     fn_arities: HashMap<String, usize>,
+    spawn_trampolines: HashMap<String, ir::Function>,
 }
 
 impl<'a> ModuleCtx<'a> {
@@ -44,6 +46,7 @@ impl<'a> ModuleCtx<'a> {
             string_map: HashMap::new(),
             next_label: 0,
             fn_arities: HashMap::new(),
+            spawn_trampolines: HashMap::new(),
         }
     }
 
@@ -96,6 +99,35 @@ impl<'a, 'm> FnCtx<'a, 'm> {
 
     pub(crate) fn fresh_label(&mut self) -> LabelId {
         self.module.fresh_label()
+    }
+
+    pub(crate) fn fn_arity(&self, name: &str) -> Option<usize> {
+        self.module.fn_arities.get(name).copied()
+    }
+
+    pub(crate) fn get_or_create_spawn_trampoline(&mut self, callee: &str, argc: usize) -> String {
+        let tname = format!("{SPAWN_PREFIX}{callee}");
+        if !self.module.spawn_trampolines.contains_key(&tname) {
+            let mut body = Vec::with_capacity(argc + 2);
+            for i in 0..argc {
+                body.push(Op::AddrOfLocal(i as u32));
+            }
+            body.push(Op::Call {
+                func: callee.to_string(),
+                argc: argc as u32,
+            });
+            body.push(Op::Return);
+            self.module.spawn_trampolines.insert(
+                tname.clone(),
+                ir::Function {
+                    name: tname.clone(),
+                    params: argc as u32,
+                    locals: argc as u32,
+                    body,
+                },
+            );
+        }
+        tname
     }
 
     pub(crate) fn alloc_temp(&mut self) -> u32 {
@@ -444,10 +476,10 @@ pub fn lower(
     }
 
     for f in &program.functions {
-        if f.name == INIT_FN_NAME {
+        if f.name == INIT_FN_NAME || f.name.starts_with(SPAWN_PREFIX) {
             return Err(CompileError::new(
                 f.span,
-                format!("function name `{INIT_FN_NAME}` is reserved"),
+                format!("function name `{}` is reserved", f.name),
             )
             .with_file(f.file.clone()));
         }
@@ -503,6 +535,9 @@ pub fn lower(
     for f in &program.functions {
         functions.push(lower_fn(&mut module, f)?);
     }
+    let mut trampolines: Vec<ir::Function> = module.spawn_trampolines.into_values().collect();
+    trampolines.sort_by(|a, b| a.name.cmp(&b.name));
+    functions.extend(trampolines);
 
     Ok(ir::Module {
         strings: module.strings,
@@ -793,5 +828,73 @@ mod tests {
             "#,
         );
         assert_eq!(stdout, "11\n13\n51\n2 1\n777 13\n120\n");
+    }
+
+    #[test]
+    fn gc_alloc_rw_nested_trace_and_free() {
+        let (stdout, _) = run_xap(
+            r#"
+            fn make_garbage() {
+                let tmp = gc.alloc(32);
+                gc.write(tmp, 0, 999);
+            }
+            fn main() {
+                let parent = gc.alloc(16);
+                let child = gc.alloc(16);
+                gc.write(child, 0, 777);
+                gc.write(parent, 0, 123);
+                gc.write(parent, 8, child);
+                gc.write8(child, 8, 65);
+                make_garbage();
+                let freed = gc.collect();
+                println(freed, " ", gc.live());
+                let c = gc.read(parent, 8);
+                println(gc.read(parent, 0), " ", gc.read(c, 0), " ", gc.read8(c, 8), " ", gc.len(parent));
+                child = 0;
+                c = 0;
+                gc.free(parent);
+                let freed2 = gc.collect();
+                println(freed2, " ", gc.live());
+            }
+            "#,
+        );
+        assert_eq!(stdout, "1 2\n123 777 65 16\n1 0\n");
+    }
+
+    #[test]
+    fn threads_and_mutex_with_gc() {
+        let (stdout, _) = run_xap(
+            r#"
+            let shared = 0;
+            let lock = 0;
+
+            fn worker(iters, buf) {
+                let i = 0;
+                while i < iters {
+                    mutex.lock(lock);
+                    shared = shared + 1;
+                    gc.write(buf, 0, gc.read(buf, 0) + 1);
+                    mutex.unlock(lock);
+                    let scratch = gc.alloc(8);
+                    gc.write(scratch, 0, i);
+                    thread.yield();
+                    i = i + 1;
+                }
+                return iters;
+            }
+
+            fn main() {
+                lock = mutex.new();
+                let buf = gc.alloc(8);
+                let t1 = thread.spawn(worker, 25, buf);
+                let t2 = thread.spawn(worker, 25, buf);
+                gc.collect();
+                let r1 = thread.join(t1);
+                let r2 = thread.join(t2);
+                println(shared, " ", gc.read(buf, 0), " ", r1 + r2);
+            }
+            "#,
+        );
+        assert_eq!(stdout, "50 50 50\n");
     }
 }

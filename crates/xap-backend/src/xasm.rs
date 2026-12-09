@@ -148,6 +148,26 @@ impl Backend for XasmBackend {
                         out.push_str("    prints\n");
                     }
                     Op::Halt => out.push_str("    halt\n"),
+                    Op::Alloc => out.push_str("    alloc\n"),
+                    Op::Free => out.push_str("    free\n"),
+                    Op::HLoad8 => out.push_str("    hload8\n"),
+                    Op::HStore8 => out.push_str("    hstore8\n"),
+                    Op::HLoad64 => out.push_str("    hload64\n"),
+                    Op::HStore64 => out.push_str("    hstore64\n"),
+                    Op::HLen => out.push_str("    hlen\n"),
+                    Op::GcCollect => out.push_str("    gccollect\n"),
+                    Op::GcLive => out.push_str("    gclive\n"),
+                    Op::Spawn { func: callee, argc } => {
+                        let argc_u8 = u8::try_from(*argc).map_err(|_| {
+                            GenError(format!("spawn `{callee}` has {argc} args (max 255)"))
+                        })?;
+                        let _ = writeln!(out, "    spawn fn_{callee} {argc_u8}");
+                    }
+                    Op::Join => out.push_str("    join\n"),
+                    Op::Yield => out.push_str("    yield\n"),
+                    Op::MutexNew => out.push_str("    mutexnew\n"),
+                    Op::MutexLock => out.push_str("    mutexlock\n"),
+                    Op::MutexUnlock => out.push_str("    mutexunlock\n"),
                 }
             }
         }

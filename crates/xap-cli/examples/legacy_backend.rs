@@ -223,6 +223,25 @@ impl Backend for LegacyV0Backend {
                         code.extend_from_slice(bytes);
                     }
                     Op::Halt => code.push(v0_op::HALT),
+                    Op::Alloc
+                    | Op::Free
+                    | Op::HLoad8
+                    | Op::HStore8
+                    | Op::HLoad64
+                    | Op::HStore64
+                    | Op::HLen
+                    | Op::GcCollect
+                    | Op::GcLive
+                    | Op::Spawn { .. }
+                    | Op::Join
+                    | Op::Yield
+                    | Op::MutexNew
+                    | Op::MutexLock
+                    | Op::MutexUnlock => {
+                        return Err(GenError(
+                            "legacy-v0 does not support GC or threading ops".into(),
+                        ));
+                    }
                 }
             }
         }

@@ -28,10 +28,10 @@ flowchart TD
 
 ## Features
 
-- **Small & mighty stack VM** (`crates/xap-vm`): 31 instructions over 64-bit signed integers (`i64`) and configurable linear byte memory (default 65,536 bytes) and call stack depth (default 1,024 frames), supporting labeled jumps, comparisons, recursive call frames, global variables, local/global references, byte load/store, and string/integer output.
+- **Small & mighty stack VM** (`crates/xap-vm`): 46 instructions over 64-bit signed integers (`i64`) and configurable linear byte memory (default 65,536 bytes) and call stack depth (default 1,024 frames), supporting labeled jumps, comparisons, recursive call frames, global variables, local/global references, mark-and-sweep GC heap blocks, OS threads (`std::thread`) with stop-the-world GC safepoints, mutexes, byte load/store, and string/integer output.
 - **Two-pass assembler & disassembler** (`crates/xap-asm`, `crates/xap-vm/src/disasm.rs`): `.xasm` assembly with `.data` string literals, `.code`, `.entry`, `.memory`, `.stack`, symbolic labels, and `pushs` pseudo-op.
 - **Binary bytecode** (`crates/xap-vm/src/bytecode.rs`): `.xvm` v2 format with `XVM` magic header, memory/stack limits, data segment, and little-endian instruction encoding (with backward-compatible v1 decoding).
-- **Xap language with built-ins & AST macros** (`crates/xap-lang`): top-level `let` globals, functions with pass-by-reference parameters, recursion, locals, `if`/`else`, `while`, short-circuit `&&`/`||`, built-in functions (`print`, `println`, `assert`, `max`, `min`), top-of-file macros (`include`, `const`, `entry`, `target`, `memory`, `stack`, `feature`), and function macros (`trace`, `deprecated`).
+- **Xap language with built-ins & AST macros** (`crates/xap-lang`): top-level `let` globals, functions with pass-by-reference parameters, recursion, locals, `if`/`else`, `while`, short-circuit `&&`/`||`, built-in functions (`print`, `println`, `assert`, `max`, `min`, `gc.*`, `thread.*`, `mutex.*`), top-of-file macros (`include`, `const`, `entry`, `target`, `memory`, `stack`, `feature`), and function macros (`trace`, `deprecated`).
 - **Context-independent backend interface** (`crates/xap-ir`, `crates/xap-backend`): frontends compile to a portable `ir::Module`; backends implement `Backend::generate(&self, &ir::Module)` without access to lexer, parser, AST, or macro state—making it straightforward to target older or custom bytecode formats.
 
 ## Architecture Pipeline
@@ -114,6 +114,21 @@ Values on the operand stack are `i64`. Binary operations pop `b` (top) then `a` 
 | `28` | `refg` | `u16 slot` | `-> ref` | Push reference to `globals[slot]` |
 | `29` | `loadr` | — | `ref -> v` | Pop `ref` and push the referenced `i64` value |
 | `30` | `storer` | — | `ref v ->` | Pop `v`, pop `ref`, and write `v` to the referenced slot |
+| `31` | `alloc` | — | `size -> handle` | Allocate GC-managed heap block of `size` bytes |
+| `32` | `free` | — | `handle ->` | Explicitly free heap block |
+| `33` | `hload8` | — | `handle off -> byte` | Read zero-extended byte at `block[off]` |
+| `34` | `hstore8` | — | `handle off val ->` | Write `val as u8` to `block[off]` |
+| `35` | `hload64` | — | `handle off -> i64` | Read little-endian `i64` at `block[off..off+8]` |
+| `36` | `hstore64` | — | `handle off val ->` | Write little-endian `i64` at `block[off..off+8]` |
+| `37` | `hlen` | — | `handle -> len` | Push byte length of heap block |
+| `38` | `gccollect` | — | `-> freed` | Run stop-the-world mark-and-sweep GC, push freed count |
+| `39` | `gclive` | — | `-> count` | Push current count of live heap blocks |
+| `40` | `spawn` | `u32 addr, u8 argc` | `a0..an -> tid` | Spawn OS thread at `addr` with `argc` args, push thread id |
+| `41` | `join` | — | `tid -> ret` | Wait for thread `tid` to exit and push its return value |
+| `42` | `yield` | — | `->` | Yield thread and check GC safepoint |
+| `43` | `mutexnew` | — | `-> mid` | Allocate a new mutex and push its id |
+| `44` | `mutexlock` | — | `mid ->` | Acquire mutex `mid` (parking safely for GC) |
+| `45` | `mutexunlock` | — | `mid ->` | Release mutex `mid` |
 
 ## Binary Format (`.xvm`)
 
