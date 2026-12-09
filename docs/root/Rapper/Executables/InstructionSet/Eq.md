@@ -1,3 +1,7 @@
 # Eq (`Instr::Eq`)
 
-Pop `a` and pop `b`. Compare both numbers from stack. If `a == b` then push `1`, otherwise push `0`.
+Pops `b`, then `a` from the stack. If `a == b`, pushes `1`; otherwise pushes `0`.
+
+| Opcode | Mnemonic | Binary Operands | Stack Effect | Traps |
+|---|---|---|---|---|
+| `10` (`0x0a`) | `eq` | — | `a b -> 0\|1` | `StackUnderflow` |

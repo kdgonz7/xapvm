@@ -1,3 +1,7 @@
 # Not (`Instr::Not`)
 
-Pop `a` from stack. If `a == 0` then push `1` otherwise `0`.
+Pops `a` from the stack. If `a == 0`, pushes `1`; otherwise pushes `0`.
+
+| Opcode | Mnemonic | Binary Operands | Stack Effect | Traps |
+|---|---|---|---|---|
+| `13` (`0x0d`) | `not` | — | `a -> 0\|1` | `StackUnderflow` |

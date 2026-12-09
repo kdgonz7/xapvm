@@ -1,6 +1,10 @@
 # Halt (`Instr::Halt`)
 
-Halts the execution of the current thread. This instruction cleanly ends the VM's execution, ends the state, and prevents the execution of subsequent sections.
+Halts the execution of the current thread. This instruction cleanly ends the thread's execution loop (on the main thread, joins any remaining background threads, flushes output, and ends the VM).
+
+| Opcode | Mnemonic | Binary Operands | Stack Effect | Traps |
+|---|---|---|---|---|
+| `0` (`0x00`) | `halt` | — | `->` | — |
 
 ## Example (*In practice*)
 
@@ -24,6 +28,6 @@ sub:
 ### Output (without `halt` in `main`)
 
 ```bash
-$ xap run programs/xasm/instr_examples/halt.xasm
+$ xapvm run programs/xasm/instr_examples/halt.xasm
 >> Hello, world!This isn't supposed to print!
 ```

@@ -1,6 +1,10 @@
 # Dup (`Instr::Dup`)
 
-Duplicates the top of the stack.
+Duplicates the top of the stack without popping it.
+
+| Opcode | Mnemonic | Binary Operands | Stack Effect | Traps |
+|---|---|---|---|---|
+| `3` (`0x03`) | `dup` | — | `v -> v v` | `StackUnderflow` |
 
 Assume the stack is `[a]`. A duplication instruction yields a stack of:
 

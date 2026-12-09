@@ -1,6 +1,10 @@
-# Push `Instr::Push` `(a)`
+# Push (`Instr::Push`)
 
-Pushes a 64-bit integer onto the stack. This is a fundamental instruction used in mathematics, exploring inputs, and algorithm development.
+Pushes a 64-bit signed integer (`i64`) onto the stack. This is a fundamental instruction used in mathematics, exploring inputs, and algorithm development. In `.xasm`, `push <data_label>` pushes the byte address of that `.data` entry.
+
+| Opcode | Mnemonic | Binary Operands | Stack Effect | Traps |
+|---|---|---|---|---|
+| `1` (`0x01`) | `push <i64 \| data_label>` | `i64` (LE) | `-> v` | — |
 
 Assume that an application wants to find out if two numbers `a` and `b` are equal. A basic logical flow follows:
 

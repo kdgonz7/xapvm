@@ -22,5 +22,4 @@ The `Program` object is the lowest level construct within the overall Rapper pip
 
 ## Related Articles
 
-+ [Instructions](./Executables/Instructions.md)
-
++ [Instructions](./Instructions.md)
