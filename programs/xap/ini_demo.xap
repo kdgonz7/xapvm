@@ -1,0 +1,60 @@
+// ini_demo.xap - End-to-end test and demonstration of the GC-backed INI library.
+#[feature(asserts)]
+#[include("lib/ini.xap")]
+
+fn run_ini_roundtrip() {
+    let in_path = gc.str("xap_ini_in.ini");
+    let out_path = gc.str("xap_ini_out.ini");
+
+    // 1. Write a realistic sample INI file (root key, comments, CRLF/LF, and sections).
+    let sample = gc.str("# Global config\napp = xapvm\r\n\n[server]\nhost = 127.0.0.1\nport = 8080\n; deprecated option\nlegacy = true\n\n[database]\nuser = admin\n");
+    assert(fs.write(in_path, sample) == 1, "write input ini");
+
+    // 2. Read and parse from disk.
+    let doc = ini_read_file(in_path);
+    assert(doc != 0, "read input ini");
+    assert(ini_count(doc) == 5, "parsed 5 entries");
+
+    let root_sec = gc.str("");
+    let srv_sec = gc.str("server");
+    let db_sec = gc.str("database");
+    let cache_sec = gc.str("cache");
+
+    assert(ini_bytes_eq(ini_get(doc, root_sec, gc.str("app")), gc.str("xapvm")) == 1, "app");
+    assert(ini_bytes_eq(ini_get(doc, srv_sec, gc.str("host")), gc.str("127.0.0.1")) == 1, "host");
+    assert(ini_bytes_eq(ini_get(doc, srv_sec, gc.str("port")), gc.str("8080")) == 1, "port");
+    assert(ini_bytes_eq(ini_get(doc, db_sec, gc.str("user")), gc.str("admin")) == 1, "user");
+
+    // 3. Mutate: update existing key, add new keys/section, delete deprecated key.
+    ini_set(doc, srv_sec, gc.str("port"), gc.str("9090"));
+    ini_set(doc, srv_sec, gc.str("workers"), gc.str("4"));
+    ini_set(doc, cache_sec, gc.str("ttl"), gc.str("60"));
+    assert(ini_delete(doc, srv_sec, gc.str("legacy")) == 1, "delete legacy");
+    assert(ini_delete(doc, srv_sec, gc.str("missing")) == 0, "delete missing");
+
+    // 4. Write modified INI to disk and free first doc.
+    assert(ini_write_file(doc, out_path) == 1, "write output ini");
+    ini_free(doc);
+
+    // 5. Re-read serialized file from disk and verify roundtrip fidelity.
+    let doc2 = ini_read_file(out_path);
+    assert(doc2 != 0, "re-read output ini");
+    assert(ini_count(doc2) == 6, "roundtrip count");
+    assert(ini_bytes_eq(ini_get(doc2, srv_sec, gc.str("port")), gc.str("9090")) == 1, "port 9090");
+    assert(ini_bytes_eq(ini_get(doc2, srv_sec, gc.str("workers")), gc.str("4")) == 1, "workers 4");
+    assert(ini_bytes_eq(ini_get(doc2, cache_sec, gc.str("ttl")), gc.str("60")) == 1, "ttl 60");
+    assert(ini_find(doc2, srv_sec, gc.str("legacy")) == -1, "legacy removed");
+
+    // 6. Print final serialized INI and free doc2.
+    let out_bytes = ini_serialize(doc2);
+    gc.print(out_bytes);
+    gc.free(out_bytes);
+    ini_free(doc2);
+}
+
+fn main() {
+    run_ini_roundtrip();
+    // All stack temporaries from run_ini_roundtrip() are now out of scope.
+    gc.collect();
+    println("gc live after cleanup: ", gc.live());
+}

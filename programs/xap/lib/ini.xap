@@ -1,0 +1,411 @@
+// ini.xap - Optimized INI config file parser, editor, and serializer built
+// entirely on Xap's GC-managed heap blocks (`gc.*`) and file I/O (`fs.*`).
+//
+// Memory layouts (all handles stored at 8-byte aligned offsets so GC traces them):
+//   ByteBuf (24 bytes):
+//     [0..8]   len  (i64)
+//     [8..16]  cap  (i64)
+//     [16..24] data (heap handle)
+//   IniDoc (32 bytes):
+//     [0..8]   count   (i64)
+//     [8..16]  cap     (i64)
+//     [16..24] entries (heap handle to flat array of cap * 24 bytes)
+//     [24..32] reserved (0)
+//   IniEntry (24 bytes at entries + idx * 24):
+//     [+0]  section (heap handle; "" for root/global keys)
+//     [+8]  key     (heap handle)
+//     [+16] value   (heap handle)
+
+// ---------------------------------------------------------------------------
+// Low-level byte & slice utilities (word-sized 64-bit fast paths)
+// ---------------------------------------------------------------------------
+
+// Returns 1 if ASCII byte `c` is horizontal whitespace (' ', '\t', or '\r').
+fn ini_is_space(c) {
+    return c == 32 || c == 9 || c == 13;
+}
+
+// Fast 64-bit word-aligned copy of `n` bytes from `src[src_off..]` to `dst[dst_off..]`.
+fn ini_bytes_copy(dst, dst_off, src, src_off, n) {
+    let i = 0;
+    while i + 8 <= n {
+        gc.write(dst, dst_off + i, gc.read(src, src_off + i));
+        i = i + 8;
+    }
+    while i < n {
+        gc.write8(dst, dst_off + i, gc.read8(src, src_off + i));
+        i = i + 1;
+    }
+}
+
+// Constant-time-length rejection + 8-byte chunk equality check on two GC byte blocks.
+fn ini_bytes_eq(a, b) {
+    let la = gc.len(a);
+    let lb = gc.len(b);
+    if la != lb {
+        return 0;
+    }
+    let i = 0;
+    while i + 8 <= la {
+        if gc.read(a, i) != gc.read(b, i) {
+            return 0;
+        }
+        i = i + 8;
+    }
+    while i < la {
+        if gc.read8(a, i) != gc.read8(b, i) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// Allocate a tight GC byte block copying `src[start..end]`.
+fn ini_bytes_slice(src, start, end) {
+    let len = end - start;
+    if len <= 0 {
+        return gc.alloc(0);
+    }
+    let out = gc.alloc(len);
+    ini_bytes_copy(out, 0, src, start, len);
+    return out;
+}
+
+// Trim leading/trailing horizontal whitespace from `src[start..end]` before allocating.
+fn ini_bytes_trim_slice(src, start, end) {
+    let s = start;
+    let e = end;
+    while s < e && ini_is_space(gc.read8(src, s)) {
+        s = s + 1;
+    }
+    while e > s && ini_is_space(gc.read8(src, e - 1)) {
+        e = e - 1;
+    }
+    return ini_bytes_slice(src, s, e);
+}
+
+// ---------------------------------------------------------------------------
+// Growable ByteBuf for fast serialization
+// ---------------------------------------------------------------------------
+
+fn ini_buf_new(initial_cap) {
+    let cap = max(initial_cap, 16);
+    let bb = gc.alloc(24);
+    let data = gc.alloc(cap);
+    gc.write(bb, 0, 0);
+    gc.write(bb, 8, cap);
+    gc.write(bb, 16, data);
+    return bb;
+}
+
+fn ini_buf_grow(bb, needed) {
+    let len = gc.read(bb, 0);
+    let cap = gc.read(bb, 8);
+    if needed <= cap {
+        return 0;
+    }
+    let new_cap = cap;
+    while new_cap < needed {
+        new_cap = new_cap * 2;
+    }
+    let old_data = gc.read(bb, 16);
+    let new_data = gc.alloc(new_cap);
+    ini_bytes_copy(new_data, 0, old_data, 0, len);
+    gc.write(bb, 8, new_cap);
+    gc.write(bb, 16, new_data);
+    gc.free(old_data);
+    return 1;
+}
+
+fn ini_buf_push8(bb, byte) {
+    let len = gc.read(bb, 0);
+    ini_buf_grow(bb, len + 1);
+    let data = gc.read(bb, 16);
+    gc.write8(data, len, byte);
+    gc.write(bb, 0, len + 1);
+}
+
+fn ini_buf_append(bb, src) {
+    let slen = gc.len(src);
+    if slen <= 0 {
+        return 0;
+    }
+    let len = gc.read(bb, 0);
+    ini_buf_grow(bb, len + slen);
+    let data = gc.read(bb, 16);
+    ini_bytes_copy(data, len, src, 0, slen);
+    gc.write(bb, 0, len + slen);
+    return slen;
+}
+
+// Finalize `bb` into a tightly sized byte block and free the ByteBuf containers.
+fn ini_buf_finish(bb) {
+    let len = gc.read(bb, 0);
+    let data = gc.read(bb, 16);
+    let out = ini_bytes_slice(data, 0, len);
+    gc.free(data);
+    gc.free(bb);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// IniDoc core API
+// ---------------------------------------------------------------------------
+
+// Create a new empty INI document.
+fn ini_new() {
+    let cap = 8;
+    let doc = gc.alloc(32);
+    let entries = gc.alloc(cap * 24);
+    gc.write(doc, 0, 0);
+    gc.write(doc, 8, cap);
+    gc.write(doc, 16, entries);
+    return doc;
+}
+
+// Return the number of key/value entries in `doc`.
+fn ini_count(doc) {
+    return gc.read(doc, 0);
+}
+
+// Ensure `doc` has room for at least one additional entry (doubling capacity).
+fn ini_ensure_cap(doc) {
+    let count = gc.read(doc, 0);
+    let cap = gc.read(doc, 8);
+    if count < cap {
+        return 0;
+    }
+    let new_cap = cap * 2;
+    let old_entries = gc.read(doc, 16);
+    let new_entries = gc.alloc(new_cap * 24);
+    let words = count * 3;
+    let w = 0;
+    while w < words {
+        let off = w * 8;
+        gc.write(new_entries, off, gc.read(old_entries, off));
+        w = w + 1;
+    }
+    gc.write(doc, 8, new_cap);
+    gc.write(doc, 16, new_entries);
+    gc.free(old_entries);
+    return 1;
+}
+
+// Find the entry index for `(section, key)`, or return `-1` if absent.
+fn ini_find(doc, section, key) {
+    let count = gc.read(doc, 0);
+    let entries = gc.read(doc, 16);
+    let i = 0;
+    while i < count {
+        let base = i * 24;
+        if ini_bytes_eq(gc.read(entries, base), section) && ini_bytes_eq(gc.read(entries, base + 8), key) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// Get the value handle for `(section, key)`, or `0` if not found.
+fn ini_get(doc, section, key) {
+    let idx = ini_find(doc, section, key);
+    if idx < 0 {
+        return 0;
+    }
+    let entries = gc.read(doc, 16);
+    return gc.read(entries, idx * 24 + 16);
+}
+
+// Insert or overwrite `(section, key) = val`.
+fn ini_set(doc, section, key, val) {
+    let idx = ini_find(doc, section, key);
+    if idx >= 0 {
+        let entries = gc.read(doc, 16);
+        gc.write(entries, idx * 24 + 16, val);
+        return 0;
+    }
+    ini_ensure_cap(doc);
+    let count = gc.read(doc, 0);
+    let entries = gc.read(doc, 16);
+    let base = count * 24;
+    gc.write(entries, base, section);
+    gc.write(entries, base + 8, key);
+    gc.write(entries, base + 16, val);
+    gc.write(doc, 0, count + 1);
+    return 1;
+}
+
+// Remove `(section, key)` preserving relative order of remaining entries.
+// Returns `1` if deleted, `0` if not found.
+fn ini_delete(doc, section, key) {
+    let idx = ini_find(doc, section, key);
+    if idx < 0 {
+        return 0;
+    }
+    let count = gc.read(doc, 0);
+    let entries = gc.read(doc, 16);
+    let i = idx;
+    while i + 1 < count {
+        let dst_base = i * 24;
+        let src_base = (i + 1) * 24;
+        gc.write(entries, dst_base, gc.read(entries, src_base));
+        gc.write(entries, dst_base + 8, gc.read(entries, src_base + 8));
+        gc.write(entries, dst_base + 16, gc.read(entries, src_base + 16));
+        i = i + 1;
+    }
+    // Zero dead tail slot so GC does not retain deleted entry handles.
+    let tail_base = (count - 1) * 24;
+    gc.write(entries, tail_base, 0);
+    gc.write(entries, tail_base + 8, 0);
+    gc.write(entries, tail_base + 16, 0);
+    gc.write(doc, 0, count - 1);
+    return 1;
+}
+
+// ---------------------------------------------------------------------------
+// Parser, Serializer & File I/O
+// ---------------------------------------------------------------------------
+
+// Parse raw INI bytes (supporting `\n` / `\r\n`, `;` / `#` comments, `[section]`,
+// and `key = value`) into a new `IniDoc`.
+fn ini_parse(raw) {
+    let doc = ini_new();
+    let total = gc.len(raw);
+    let cur_sec = gc.str("");
+    let pos = 0;
+
+    while pos < total {
+        // Scan to end of current line.
+        let line_start = pos;
+        while pos < total && gc.read8(raw, pos) != 10 {
+            pos = pos + 1;
+        }
+        let line_end = pos;
+        if pos < total && gc.read8(raw, pos) == 10 {
+            pos = pos + 1;
+        }
+
+        // Trim leading and trailing whitespace (' ', '\t', '\r').
+        let s = line_start;
+        let e = line_end;
+        while s < e && ini_is_space(gc.read8(raw, s)) {
+            s = s + 1;
+        }
+        while e > s && ini_is_space(gc.read8(raw, e - 1)) {
+            e = e - 1;
+        }
+
+        if s < e {
+            let first = gc.read8(raw, s);
+            // Skip `;` (59) and `#` (35) comment lines.
+            if first != 59 && first != 35 {
+                if first == 91 {
+                    // `[section]` header: find closing `]` (93).
+                    let j = s + 1;
+                    let close = -1;
+                    while j < e && close < 0 {
+                        if gc.read8(raw, j) == 93 {
+                            close = j;
+                        }
+                        j = j + 1;
+                    }
+                    if close >= 0 {
+                        cur_sec = ini_bytes_trim_slice(raw, s + 1, close);
+                    }
+                } else {
+                    // `key = value`: find first `=` (61).
+                    let j = s;
+                    let eq_pos = -1;
+                    while j < e && eq_pos < 0 {
+                        if gc.read8(raw, j) == 61 {
+                            eq_pos = j;
+                        }
+                        j = j + 1;
+                    }
+                    if eq_pos > s {
+                        let key = ini_bytes_trim_slice(raw, s, eq_pos);
+                        let val = ini_bytes_trim_slice(raw, eq_pos + 1, e);
+                        ini_set(doc, cur_sec, key, val);
+                    }
+                }
+            }
+        }
+    }
+    return doc;
+}
+
+// Serialize `doc` into a tight GC byte block, grouping entries by section.
+fn ini_serialize(doc) {
+    let count = gc.read(doc, 0);
+    let entries = gc.read(doc, 16);
+    let bb = ini_buf_new(max(count * 32, 32));
+    if count == 0 {
+        return ini_buf_finish(bb);
+    }
+
+    let visited = gc.alloc(count);
+    let i = 0;
+    while i < count {
+        if gc.read8(visited, i) == 0 {
+            let sec = gc.read(entries, i * 24);
+            if gc.len(sec) > 0 {
+                // Separate sections with a blank line when content was already emitted.
+                if gc.read(bb, 0) > 0 {
+                    ini_buf_push8(bb, 10);
+                }
+                ini_buf_push8(bb, 91);
+                ini_buf_append(bb, sec);
+                ini_buf_push8(bb, 93);
+                ini_buf_push8(bb, 10);
+            }
+
+            let j = i;
+            while j < count {
+                if gc.read8(visited, j) == 0 {
+                    let jbase = j * 24;
+                    if ini_bytes_eq(gc.read(entries, jbase), sec) {
+                        gc.write8(visited, j, 1);
+                        ini_buf_append(bb, gc.read(entries, jbase + 8));
+                        ini_buf_push8(bb, 32);
+                        ini_buf_push8(bb, 61);
+                        ini_buf_push8(bb, 32);
+                        ini_buf_append(bb, gc.read(entries, jbase + 16));
+                        ini_buf_push8(bb, 10);
+                    }
+                }
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+
+    gc.free(visited);
+    return ini_buf_finish(bb);
+}
+
+// Read an INI file from disk and parse it into a new `IniDoc` (returns `0` on I/O failure).
+fn ini_read_file(path) {
+    let raw = fs.read(path);
+    if raw == 0 {
+        return 0;
+    }
+    let doc = ini_parse(raw);
+    gc.free(raw);
+    return doc;
+}
+
+// Serialize `doc` and write it to `path` (returns `1` on success, `0` on failure).
+fn ini_write_file(doc, path) {
+    let out = ini_serialize(doc);
+    let ok = fs.write(path, out);
+    gc.free(out);
+    return ok;
+}
+
+// Explicitly free the `IniDoc` container and its `entries` array.
+fn ini_free(doc) {
+    let entries = gc.read(doc, 16);
+    gc.free(entries);
+    gc.free(doc);
+}

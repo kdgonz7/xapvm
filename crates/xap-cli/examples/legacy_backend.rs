@@ -237,7 +237,11 @@ impl Backend for LegacyV0Backend {
                     | Op::Yield
                     | Op::MutexNew
                     | Op::MutexLock
-                    | Op::MutexUnlock => {
+                    | Op::MutexUnlock
+                    | Op::HPrintS
+                    | Op::HFromData(_)
+                    | Op::FileRead
+                    | Op::FileWrite => {
                         return Err(GenError(
                             "legacy-v0 does not support GC or threading ops".into(),
                         ));

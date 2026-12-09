@@ -72,6 +72,10 @@ pub enum Op {
     MutexNew,
     MutexLock,
     MutexUnlock,
+    HPrintS,
+    HFromData(StrId),
+    FileRead,
+    FileWrite,
 }
 
 /// A compiled IR function.
@@ -200,7 +204,7 @@ impl Module {
                             _ => {}
                         }
                     }
-                    Op::PrintStr(id) if (*id as usize) >= str_count => {
+                    Op::PrintStr(id) | Op::HFromData(id) if (*id as usize) >= str_count => {
                         return Err(format!(
                             "function `{}` references out-of-range StrId {id}",
                             f.name

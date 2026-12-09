@@ -31,6 +31,11 @@ pub const BUILTINS: &[&str] = &[
     "gc.len",
     "gc.collect",
     "gc.live",
+    "gc.str",
+    "gc.print",
+    "gc.prints",
+    "fs.read",
+    "fs.write",
     "thread.spawn",
     "thread.join",
     "thread.yield",
@@ -155,6 +160,49 @@ pub(crate) fn lower_builtin(
         "gc.len" => lower_val_op(ctx, name, args, 1, Op::HLen, span),
         "gc.collect" => lower_val_op(ctx, name, args, 0, Op::GcCollect, span),
         "gc.live" => lower_val_op(ctx, name, args, 0, Op::GcLive, span),
+        "gc.str" => {
+            expect_argc(name, args, 1, span)?;
+            match &args[0] {
+                Expr::Str(s, _) => {
+                    let id = ctx.intern_str(s);
+                    ctx.push_op(Op::HFromData(id));
+                    Ok(true)
+                }
+                other => Err(CompileError::new(
+                    other.span(),
+                    "`gc.str` argument must be a string literal",
+                )),
+            }
+        }
+        "gc.print" => {
+            expect_argc(name, args, 1, span)?;
+            let tmp = ctx.alloc_temp();
+            ctx.lower_expr(&args[0])?;
+            ctx.push_op(Op::StoreLocal(tmp));
+            ctx.push_op(Op::LoadLocal(tmp));
+            ctx.push_op(Op::Const(0));
+            ctx.push_op(Op::LoadLocal(tmp));
+            ctx.push_op(Op::HLen);
+            ctx.push_op(Op::HPrintS);
+            if in_expr_pos {
+                ctx.push_op(Op::Const(0));
+            }
+            Ok(in_expr_pos)
+        }
+        "gc.prints" => lower_void_op(ctx, name, args, 3, Op::HPrintS, in_expr_pos, span),
+        "fs.read" => {
+            expect_argc(name, args, 1, span)?;
+            lower_str_or_handle(ctx, &args[0])?;
+            ctx.push_op(Op::FileRead);
+            Ok(true)
+        }
+        "fs.write" => {
+            expect_argc(name, args, 2, span)?;
+            lower_str_or_handle(ctx, &args[0])?;
+            lower_str_or_handle(ctx, &args[1])?;
+            ctx.push_op(Op::FileWrite);
+            Ok(true)
+        }
         "thread.spawn" => {
             lower_spawn(ctx, args, span)?;
             Ok(true)
@@ -169,6 +217,17 @@ pub(crate) fn lower_builtin(
             format!("unknown built-in function `{name}`"),
         )),
     }
+}
+
+fn lower_str_or_handle(ctx: &mut FnCtx<'_, '_>, expr: &Expr) -> Result<(), CompileError> {
+    match expr {
+        Expr::Str(s, _) => {
+            let id = ctx.intern_str(s);
+            ctx.push_op(Op::HFromData(id));
+        }
+        other => ctx.lower_expr(other)?,
+    }
+    Ok(())
 }
 
 fn lower_spawn(ctx: &mut FnCtx<'_, '_>, args: &[Expr], span: Span) -> Result<(), CompileError> {

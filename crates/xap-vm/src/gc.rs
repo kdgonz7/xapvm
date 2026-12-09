@@ -76,12 +76,17 @@ impl Heap {
 
     /// Allocate a zero-initialized block of `size` bytes and return its tagged handle.
     pub fn alloc(&mut self, size: usize) -> i64 {
+        self.alloc_from_bytes(vec![0u8; size])
+    }
+
+    /// Allocate a GC block initialized with `bytes` without extra copying.
+    pub fn alloc_from_bytes(&mut self, bytes: Vec<u8>) -> i64 {
         let mut id = self.next_id;
         while id == 0 || self.blocks.contains_key(&id) {
             id = id.wrapping_add(1);
         }
         self.next_id = id.wrapping_add(1);
-        self.blocks.insert(id, vec![0u8; size]);
+        self.blocks.insert(id, bytes);
         self.allocs_since_gc += 1;
         self.total_allocated += 1;
         encode_handle(id)

@@ -109,4 +109,12 @@ fn xap_programs() {
         run_xap_file("threads_demo.xap"),
         "shared_sum = 50, buf[0] = 50\njoined = 50, live = 1\n"
     );
+
+    let ini_out = run_xap_file("ini_demo.xap");
+    let _ = fs::remove_file("xap_ini_in.ini");
+    let _ = fs::remove_file("xap_ini_out.ini");
+    assert_eq!(
+        ini_out,
+        "app = xapvm\n\n[server]\nhost = 127.0.0.1\nport = 9090\nworkers = 4\n\n[database]\nuser = admin\n\n[cache]\nttl = 60\ngc live after cleanup: 0\n"
+    );
 }

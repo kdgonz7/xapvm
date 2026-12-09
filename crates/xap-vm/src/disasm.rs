@@ -112,6 +112,10 @@ pub fn disassemble(program: &Program) -> String {
             Instr::MutexNew => "mutexnew".to_string(),
             Instr::MutexLock => "mutexlock".to_string(),
             Instr::MutexUnlock => "mutexunlock".to_string(),
+            Instr::HPrintS => "hprints".to_string(),
+            Instr::HFromData => "hfromdata".to_string(),
+            Instr::FileRead => "fileread".to_string(),
+            Instr::FileWrite => "filewrite".to_string(),
         };
         let _ = writeln!(out, "    {line}");
     }

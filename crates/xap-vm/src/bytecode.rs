@@ -149,6 +149,10 @@ pub fn encode(program: &Program) -> Vec<u8> {
             Instr::MutexNew => out.push(43),
             Instr::MutexLock => out.push(44),
             Instr::MutexUnlock => out.push(45),
+            Instr::HPrintS => out.push(46),
+            Instr::HFromData => out.push(47),
+            Instr::FileRead => out.push(48),
+            Instr::FileWrite => out.push(49),
         }
     }
 
@@ -290,6 +294,10 @@ fn decode_body(
             43 => Instr::MutexNew,
             44 => Instr::MutexLock,
             45 => Instr::MutexUnlock,
+            46 => Instr::HPrintS,
+            47 => Instr::HFromData,
+            48 => Instr::FileRead,
+            49 => Instr::FileWrite,
             other => return Err(DecodeError::UnknownOpcode(other)),
         };
         code.push(instr);
@@ -366,6 +374,10 @@ mod tests {
                 Instr::MutexNew,
                 Instr::MutexLock,
                 Instr::MutexUnlock,
+                Instr::HPrintS,
+                Instr::HFromData,
+                Instr::FileRead,
+                Instr::FileWrite,
             ],
         };
         let bytes = encode(&prog);

@@ -168,6 +168,13 @@ impl Backend for XasmBackend {
                     Op::MutexNew => out.push_str("    mutexnew\n"),
                     Op::MutexLock => out.push_str("    mutexlock\n"),
                     Op::MutexUnlock => out.push_str("    mutexunlock\n"),
+                    Op::HPrintS => out.push_str("    hprints\n"),
+                    Op::HFromData(id) => {
+                        let _ = writeln!(out, "    pushs str{id}");
+                        out.push_str("    hfromdata\n");
+                    }
+                    Op::FileRead => out.push_str("    fileread\n"),
+                    Op::FileWrite => out.push_str("    filewrite\n"),
                 }
             }
         }

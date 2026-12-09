@@ -546,6 +546,22 @@ pub fn assemble(src: &str) -> Result<Program, AsmError> {
                 expect_argc(0)?;
                 code.push(Instr::MutexUnlock);
             }
+            "hprints" => {
+                expect_argc(0)?;
+                code.push(Instr::HPrintS);
+            }
+            "hfromdata" => {
+                expect_argc(0)?;
+                code.push(Instr::HFromData);
+            }
+            "fileread" => {
+                expect_argc(0)?;
+                code.push(Instr::FileRead);
+            }
+            "filewrite" => {
+                expect_argc(0)?;
+                code.push(Instr::FileWrite);
+            }
             other => {
                 return Err(err(line_no, format!("unknown instruction `{other}`")));
             }

@@ -218,6 +218,15 @@ impl Backend for XvmBackend {
                     Op::MutexNew => code.push(Instr::MutexNew),
                     Op::MutexLock => code.push(Instr::MutexLock),
                     Op::MutexUnlock => code.push(Instr::MutexUnlock),
+                    Op::HPrintS => code.push(Instr::HPrintS),
+                    Op::HFromData(id) => {
+                        let (addr, len) = str_slices[*id as usize];
+                        code.push(Instr::Push(addr));
+                        code.push(Instr::Push(len));
+                        code.push(Instr::HFromData);
+                    }
+                    Op::FileRead => code.push(Instr::FileRead),
+                    Op::FileWrite => code.push(Instr::FileWrite),
                 }
             }
         }

@@ -115,6 +115,14 @@ pub enum Instr {
     MutexLock,
     /// Pop `mid` and release the mutex.
     MutexUnlock,
+    /// Pop `len`, `offset`, `handle`; print UTF-8 lossy slice `block[offset..offset+len]`.
+    HPrintS,
+    /// Pop `len`, `addr`; allocate GC heap block initialized with `memory[addr..addr+len]`.
+    HFromData,
+    /// Pop `path_handle`; read file contents into a new GC heap block (or push `0` on error).
+    FileRead,
+    /// Pop `data_handle`, `path_handle`; write `data` block to `path` (pushes `1` on ok, `0` on err).
+    FileWrite,
 }
 
 /// A compiled VM program consisting of a data segment, instruction list,
@@ -246,7 +254,6 @@ struct StwState {
 #[derive(Debug, Default)]
 struct GcSync {
     gc_requested: AtomicBool,
-    gc_lock: Mutex<()>,
     stw_mu: Mutex<StwState>,
     stw_cv: Condvar,
 }
@@ -306,8 +313,20 @@ impl GcSync {
     }
 
     fn run_gc(&self, shared: &SharedState, caller_roots: Vec<i64>) -> usize {
-        let _gc_guard = self.gc_lock.lock().unwrap();
+        let tid = thread::current().id();
         let mut stw = self.stw_mu.lock().unwrap();
+        // If another thread already initiated a STW GC, park at this safepoint
+        // so it can finish rather than deadlocking waiting on a separate GC lock.
+        if stw.gc_requested {
+            stw.parked += 1;
+            stw.parked_roots.insert(tid, caller_roots.clone());
+            self.stw_cv.notify_all();
+            while stw.gc_requested {
+                stw = self.stw_cv.wait(stw).unwrap();
+            }
+            stw.parked_roots.remove(&tid);
+            stw.parked -= 1;
+        }
         stw.gc_requested = true;
         self.gc_requested.store(true, Ordering::Release);
 
@@ -871,6 +890,123 @@ fn run_thread(
                 };
                 m.unlock();
             }
+            Instr::HPrintS => {
+                let len = state.pop(pc)?;
+                let offset = state.pop(pc)?;
+                let handle = state.pop(pc)?;
+                let bytes = {
+                    let heap = shared.heap.lock().unwrap();
+                    let block = heap
+                        .get(handle)
+                        .ok_or(VmError::BadHeapHandle { pc, handle })?;
+                    if offset < 0 || len < 0 {
+                        return Err(VmError::HeapOutOfBounds { pc, offset });
+                    }
+                    let start = offset as usize;
+                    let end = start
+                        .checked_add(len as usize)
+                        .ok_or(VmError::HeapOutOfBounds { pc, offset })?;
+                    if end > block.len() {
+                        return Err(VmError::HeapOutOfBounds { pc, offset });
+                    }
+                    block[start..end].to_vec()
+                };
+                let s = String::from_utf8_lossy(&bytes);
+                let mut out = shared.output.lock().unwrap();
+                out.write_all(s.as_bytes())
+                    .map_err(|e| VmError::Io(e.to_string()))?;
+            }
+            Instr::HFromData => {
+                let len = state.pop(pc)?;
+                let addr = state.pop(pc)?;
+                let bytes = {
+                    let mem = shared.memory.lock().unwrap();
+                    if addr < 0 || len < 0 {
+                        return Err(VmError::MemOutOfBounds { pc, addr });
+                    }
+                    let start = addr as usize;
+                    let end = start
+                        .checked_add(len as usize)
+                        .ok_or(VmError::MemOutOfBounds { pc, addr })?;
+                    if end > mem.len() {
+                        return Err(VmError::MemOutOfBounds { pc, addr });
+                    }
+                    mem[start..end].to_vec()
+                };
+                shared.gc_sync.safepoint(|| state.collect_roots());
+                let (handle, should_collect) = {
+                    let mut heap = shared.heap.lock().unwrap();
+                    let h = heap.alloc_from_bytes(bytes);
+                    (h, heap.should_collect())
+                };
+                state.stack.push(handle);
+                if should_collect {
+                    shared.gc_sync.run_gc(shared, state.collect_roots());
+                }
+            }
+            Instr::FileRead => {
+                let path_handle = state.pop(pc)?;
+                let path_bytes = {
+                    let heap = shared.heap.lock().unwrap();
+                    heap.get(path_handle)
+                        .ok_or(VmError::BadHeapHandle {
+                            pc,
+                            handle: path_handle,
+                        })?
+                        .to_vec()
+                };
+                let Ok(path) = String::from_utf8(path_bytes) else {
+                    state.stack.push(0);
+                    continue;
+                };
+                shared.gc_sync.enter_parked(state.collect_roots());
+                let read_res = std::fs::read(&path);
+                shared.gc_sync.leave_parked();
+                match read_res {
+                    Ok(bytes) => {
+                        let (handle, should_collect) = {
+                            let mut heap = shared.heap.lock().unwrap();
+                            let h = heap.alloc_from_bytes(bytes);
+                            (h, heap.should_collect())
+                        };
+                        state.stack.push(handle);
+                        if should_collect {
+                            shared.gc_sync.run_gc(shared, state.collect_roots());
+                        }
+                    }
+                    Err(_) => state.stack.push(0),
+                }
+            }
+            Instr::FileWrite => {
+                let data_handle = state.pop(pc)?;
+                let path_handle = state.pop(pc)?;
+                let (path_bytes, data_bytes) = {
+                    let heap = shared.heap.lock().unwrap();
+                    let p = heap
+                        .get(path_handle)
+                        .ok_or(VmError::BadHeapHandle {
+                            pc,
+                            handle: path_handle,
+                        })?
+                        .to_vec();
+                    let d = heap
+                        .get(data_handle)
+                        .ok_or(VmError::BadHeapHandle {
+                            pc,
+                            handle: data_handle,
+                        })?
+                        .to_vec();
+                    (p, d)
+                };
+                let Ok(path) = String::from_utf8(path_bytes) else {
+                    state.stack.push(0);
+                    continue;
+                };
+                shared.gc_sync.enter_parked(state.collect_roots());
+                let ok = std::fs::write(&path, &data_bytes).is_ok();
+                shared.gc_sync.leave_parked();
+                state.stack.push(i64::from(ok));
+            }
         }
     }
     Ok(0)
@@ -1178,7 +1314,7 @@ mod tests {
             Instr::Halt,
             // 21: worker(iters in local 0)
             Instr::Load(0), // loop_head = 21
-            Instr::Jz(39),
+            Instr::Jz(40),
             Instr::LoadG(1),
             Instr::MutexLock,
             Instr::LoadG(0),
@@ -1196,7 +1332,7 @@ mod tests {
             Instr::Sub,
             Instr::Store(0),
             Instr::Jmp(21),
-            // 39: return 1
+            // 40: return 1
             Instr::Push(1),
             Instr::Ret,
         ];
