@@ -520,8 +520,10 @@ fn run_thread(
                         limit: shared.program.max_call_depth,
                     });
                 }
+
                 let target_pc = check_target(&shared.program, pc, target)?;
                 let n = argc as usize;
+                
                 if state.stack.len() < n {
                     return Err(VmError::StackUnderflow { pc });
                 }

@@ -1,0 +1,23 @@
+.code
+.entry main
+main:
+    push 8
+    store 0
+    refl 0
+    call inc 1
+    pop
+    load 0
+    print
+    halt
+
+
+inc:
+    load 0 ; we have the ref to 8
+    load 0 ; two refs
+    loadr ; deref one of them
+    push 1
+    add
+    storer
+    push 0
+    ret
+
