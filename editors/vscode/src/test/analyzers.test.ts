@@ -1,9 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getXapCompletions, getXasmCompletions } from "../completions";
 import { parseDiagnostics } from "../diagnosticParser";
+import {
+  XAP_BUILTIN_DOCS,
+  XAP_MACRO_DOCS,
+  XAP_NAMESPACE_DOCS,
+  XASM_DIRECTIVE_DOCS,
+  XASM_INSTRUCTION_DOCS,
+  getXapHover,
+  getXasmHover,
+} from "../hoverDocs";
 import { SemanticTokenItem } from "../tokens";
-import { analyzeXap } from "../xapAnalyzer";
-import { analyzeXasm } from "../xasmAnalyzer";
+import {
+  BUILTIN_MACROS,
+  NS_BUILTINS,
+  STANDALONE_BUILTINS,
+  analyzeXap,
+} from "../xapAnalyzer";
+import { XASM_MNEMONICS, analyzeXasm } from "../xasmAnalyzer";
 
 function findToken(
   tokens: SemanticTokenItem[],
@@ -258,4 +273,159 @@ test("parseDiagnostics handles Windows Xap paths, warnings, and XASM errors", ()
     line: 14,
     message: "unknown instruction `bogus`",
   });
+});
+
+test("hoverDocs covers every Xap built-in/macro and every XASM instruction/directive", () => {
+  for (const name of STANDALONE_BUILTINS) {
+    assert.ok(XAP_BUILTIN_DOCS[name]?.length, `missing Xap doc for ${name}`);
+  }
+  for (const [ns, members] of Object.entries(NS_BUILTINS)) {
+    assert.ok(XAP_NAMESPACE_DOCS[ns]?.length, `missing Xap namespace doc for ${ns}`);
+    for (const member of members) {
+      const full = `${ns}.${member}`;
+      assert.ok(XAP_BUILTIN_DOCS[full]?.length, `missing Xap doc for ${full}`);
+    }
+  }
+  for (const macro of BUILTIN_MACROS) {
+    assert.ok(XAP_MACRO_DOCS[macro]?.length, `missing Xap macro doc for ${macro}`);
+  }
+
+  for (const dir of [".data", ".code", ".entry", ".memory", ".stack"]) {
+    assert.ok(XASM_DIRECTIVE_DOCS[dir]?.length, `missing XASM directive doc for ${dir}`);
+  }
+  assert.equal(XASM_MNEMONICS.size, 51);
+  for (const op of XASM_MNEMONICS) {
+    assert.ok(XASM_INSTRUCTION_DOCS[op]?.length, `missing XASM doc for ${op}`);
+  }
+});
+
+test("getXapHover resolves namespaced built-ins, standalone built-ins, macros, and skips strings/comments", () => {
+  const line = '    let blk = gc.alloc(max(8, 4)); // println("gc.free")';
+  const onNs = getXapHover(line, line.indexOf("gc"));
+  assert.ok(onNs?.markdown.includes("gc.alloc(size)"));
+  assert.equal(line.slice(onNs!.start, onNs!.end), "gc.alloc");
+
+  const onDot = getXapHover(line, line.indexOf(".alloc"));
+  assert.ok(onDot?.markdown.includes("gc.alloc(size)"));
+
+  const onMember = getXapHover(line, line.indexOf("alloc"));
+  assert.ok(onMember?.markdown.includes("gc.alloc(size)"));
+
+  const onMax = getXapHover(line, line.indexOf("max"));
+  assert.ok(onMax?.markdown.includes("max(a, b)"));
+
+  assert.equal(getXapHover(line, line.indexOf("println")), undefined);
+  assert.equal(getXapHover('let s = "gc.alloc";', 10), undefined);
+
+  const macroLine = "#[const(LIMIT, 4)]";
+  const onMacro = getXapHover(macroLine, 3);
+  assert.ok(onMacro?.markdown.includes("#[const(NAME, expr)]"));
+});
+
+test("getXasmHover resolves case-insensitive opcodes, directives, and ignores labels/operands/comments", () => {
+  const dirLine = "  .entry main ; comment";
+  assert.ok(getXasmHover(dirLine, 3)?.markdown.includes(".entry <label>"));
+  assert.equal(getXasmHover(dirLine, dirLine.indexOf("comment")), undefined);
+
+  const callLine = "loop: CALL halt 1 ; jmp add";
+  assert.equal(getXasmHover(callLine, 1), undefined);
+  const onCall = getXasmHover(callLine, callLine.indexOf("CALL") + 1);
+  assert.ok(onCall?.markdown.includes("call <label> <argc>"));
+  assert.ok(onCall?.markdown.includes("17"));
+  assert.equal(getXasmHover(callLine, callLine.indexOf("halt") + 1), undefined);
+  assert.equal(getXasmHover(callLine, callLine.indexOf("jmp") + 1), undefined);
+
+  const dataLine = 'msg: "push 1 halt"';
+  assert.equal(getXasmHover(dataLine, dataLine.indexOf("push")), undefined);
+});
+
+test("getXapCompletions suggests builtins, macros, file functions, included symbols, and skips strings/comments", () => {
+  const doc = [
+    `#[const(MAX_LEN, 64)]`,
+    `let g_flag = 1;`,
+    `fn helper(a, b) { return a + b; }`,
+    `fn main() {`,
+    `    gc.`,
+    `    let x = `,
+    `    // println(`,
+    `    let s = "gc.`,
+    `}`,
+    `#[`,
+  ].join("\n");
+
+  const gcItems = getXapCompletions(doc, 4, "    gc.".length);
+  assert.equal(gcItems.length, NS_BUILTINS.gc.size);
+  const allocItem = gcItems.find((i) => i.label === "alloc");
+  assert.equal(allocItem?.insertText, "alloc(${1:size})");
+  assert.ok(allocItem?.documentation?.includes("gc.alloc(size)"));
+
+  const includedOutline = analyzeXap(`fn ext_fn(cfg) { return cfg; }`).outline;
+  const generalItems = getXapCompletions(doc, 5, "    let x = ".length, includedOutline);
+  const labels = new Set(generalItems.map((i) => i.label));
+  for (const b of STANDALONE_BUILTINS) {
+    assert.ok(labels.has(b), `missing standalone builtin ${b}`);
+  }
+  for (const ns of Object.keys(NS_BUILTINS)) {
+    assert.ok(labels.has(ns), `missing namespace ${ns}`);
+  }
+  assert.equal(
+    generalItems.find((i) => i.label === "helper")?.insertText,
+    "helper(${1:a}, ${2:b})"
+  );
+  assert.equal(
+    generalItems.find((i) => i.label === "ext_fn")?.insertText,
+    "ext_fn(${1:cfg})"
+  );
+  assert.ok(labels.has("MAX_LEN"));
+  assert.ok(labels.has("g_flag"));
+
+  const macroItems = getXapCompletions(doc, 9, "#[".length);
+  assert.equal(macroItems.length, BUILTIN_MACROS.size);
+  assert.ok(macroItems.find((i) => i.label === "include")?.documentation);
+
+  assert.deepEqual(getXapCompletions(doc, 6, "    // println(".length), []);
+  assert.deepEqual(getXapCompletions(doc, 7, '    let s = "gc.'.length), []);
+});
+
+test("getXasmCompletions suggests headers, instructions, and context-aware labels", () => {
+  const doc = [
+    `.data`,
+    `msg: "hi"`,
+    `.code`,
+    `.entry `,
+    `main:`,
+    `    pushs `,
+    `    call `,
+    `    `,
+    `  .da`,
+    `    ; halt`,
+  ].join("\n");
+
+  const headerDot = getXasmCompletions(doc, 8, "  .da".length);
+  assert.equal(headerDot.length, 5);
+  assert.deepEqual(
+    headerDot.map((h) => h.label),
+    [".data", ".code", ".entry", ".memory", ".stack"]
+  );
+  assert.equal(headerDot[0].replaceStart, 2);
+
+  const stmtStart = getXasmCompletions(doc, 7, 4);
+  const stmtLabels = new Set(stmtStart.map((i) => i.label));
+  for (const op of XASM_MNEMONICS) {
+    assert.ok(stmtLabels.has(op), `missing instruction ${op}`);
+  }
+  for (const hdr of [".data", ".code", ".entry", ".memory", ".stack"]) {
+    assert.ok(stmtLabels.has(hdr), `missing header ${hdr}`);
+  }
+
+  const entryArgs = getXasmCompletions(doc, 3, ".entry ".length);
+  assert.deepEqual(entryArgs.map((i) => i.label), ["main"]);
+
+  const callArgs = getXasmCompletions(doc, 6, "    call ".length);
+  assert.deepEqual(callArgs.map((i) => i.label), ["main"]);
+
+  const pushsArgs = getXasmCompletions(doc, 5, "    pushs ".length);
+  assert.deepEqual(pushsArgs.map((i) => i.label), ["msg"]);
+
+  assert.deepEqual(getXasmCompletions(doc, 9, "    ; halt".length), []);
 });

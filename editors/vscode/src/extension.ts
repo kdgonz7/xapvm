@@ -2,10 +2,14 @@ import * as vscode from "vscode";
 import { CompilerDiagnostics } from "./diagnostics";
 import {
   XAP_SEMANTIC_LEGEND,
+  XapCompletionProvider,
   XapDocumentSymbolProvider,
+  XapHoverProvider,
   XapSemanticTokensProvider,
+  XasmCompletionProvider,
   XasmDocumentSymbolProvider,
   XasmFoldingRangeProvider,
+  XasmHoverProvider,
   XasmSemanticTokensProvider,
 } from "./providers";
 
@@ -39,6 +43,26 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerFoldingRangeProvider(
       { language: "xasm" },
       new XasmFoldingRangeProvider()
+    ),
+    vscode.languages.registerHoverProvider(
+      { language: "xap" },
+      new XapHoverProvider()
+    ),
+    vscode.languages.registerHoverProvider(
+      { language: "xasm" },
+      new XasmHoverProvider()
+    ),
+    vscode.languages.registerCompletionItemProvider(
+      { language: "xap" },
+      new XapCompletionProvider(),
+      ".",
+      "["
+    ),
+    vscode.languages.registerCompletionItemProvider(
+      { language: "xasm" },
+      new XasmCompletionProvider(),
+      ".",
+      " "
     ),
     vscode.commands.registerCommand("xap.checkFile", async () => {
       const doc = vscode.window.activeTextEditor?.document;

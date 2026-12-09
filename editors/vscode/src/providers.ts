@@ -1,4 +1,13 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import * as vscode from "vscode";
+import {
+  CompletionKind,
+  CompletionSpec,
+  getXapCompletions,
+  getXasmCompletions,
+} from "./completions";
+import { getXapHover, getXasmHover } from "./hoverDocs";
 import {
   OutlineKind,
   OutlineNode,
@@ -128,5 +137,154 @@ export class XasmFoldingRangeProvider implements vscode.FoldingRangeProvider {
       (r) =>
         new vscode.FoldingRange(r.start, r.end, vscode.FoldingRangeKind.Region)
     );
+  }
+}
+
+export class XapHoverProvider implements vscode.HoverProvider {
+  provideHover(
+    document: vscode.TextDocument,
+    position: vscode.Position
+  ): vscode.Hover | undefined {
+    const lineText = document.lineAt(position.line).text;
+    const hit = getXapHover(lineText, position.character);
+    if (!hit) {
+      return undefined;
+    }
+    return new vscode.Hover(
+      new vscode.MarkdownString(hit.markdown),
+      new vscode.Range(position.line, hit.start, position.line, hit.end)
+    );
+  }
+}
+
+export class XasmHoverProvider implements vscode.HoverProvider {
+  provideHover(
+    document: vscode.TextDocument,
+    position: vscode.Position
+  ): vscode.Hover | undefined {
+    const lineText = document.lineAt(position.line).text;
+    const hit = getXasmHover(lineText, position.character);
+    if (!hit) {
+      return undefined;
+    }
+    return new vscode.Hover(
+      new vscode.MarkdownString(hit.markdown),
+      new vscode.Range(position.line, hit.start, position.line, hit.end)
+    );
+  }
+}
+
+function mapCompletionKind(kind: CompletionKind): vscode.CompletionItemKind {
+  switch (kind) {
+    case "function":
+      return vscode.CompletionItemKind.Function;
+    case "module":
+      return vscode.CompletionItemKind.Module;
+    case "keyword":
+      return vscode.CompletionItemKind.Keyword;
+    case "constant":
+      return vscode.CompletionItemKind.Constant;
+    case "variable":
+      return vscode.CompletionItemKind.Variable;
+    case "property":
+      return vscode.CompletionItemKind.Property;
+    case "reference":
+      return vscode.CompletionItemKind.Reference;
+  }
+}
+
+function toVscodeCompletionItem(
+  spec: CompletionSpec,
+  line: number
+): vscode.CompletionItem {
+  const item = new vscode.CompletionItem(
+    spec.label,
+    mapCompletionKind(spec.kind)
+  );
+  if (spec.detail) {
+    item.detail = spec.detail;
+  }
+  if (spec.documentation) {
+    item.documentation = new vscode.MarkdownString(spec.documentation);
+  }
+  if (spec.insertText !== undefined) {
+    item.insertText = spec.isSnippet
+      ? new vscode.SnippetString(spec.insertText)
+      : spec.insertText;
+  }
+  if (spec.replaceStart !== undefined && spec.replaceEnd !== undefined) {
+    item.range = new vscode.Range(line, spec.replaceStart, line, spec.replaceEnd);
+  }
+  return item;
+}
+
+const INCLUDE_RE = /^\s*#\[include\("([^"]+)"\)\]/gm;
+
+export function collectIncludedXapOutline(
+  docPath: string,
+  docText: string,
+  visited = new Set<string>(),
+  depth = 0
+): OutlineNode[] {
+  if (depth >= 4) {
+    return [];
+  }
+  const absDoc = path.normalize(docPath);
+  visited.add(absDoc);
+
+  const dir = path.dirname(absDoc);
+  const collected: OutlineNode[] = [];
+  INCLUDE_RE.lastIndex = 0;
+
+  let m: RegExpExecArray | null;
+  while ((m = INCLUDE_RE.exec(docText)) !== null) {
+    const incPath = path.resolve(dir, m[1]);
+    if (visited.has(incPath) || !fs.existsSync(incPath)) {
+      continue;
+    }
+    try {
+      const incText = fs.readFileSync(incPath, "utf8");
+      const { outline } = analyzeXap(incText);
+      collected.push(...outline);
+      collected.push(
+        ...collectIncludedXapOutline(incPath, incText, visited, depth + 1)
+      );
+    } catch {
+      // Ignore unreadable include files during completion
+    }
+  }
+
+  return collected;
+}
+
+export class XapCompletionProvider implements vscode.CompletionItemProvider {
+  provideCompletionItems(
+    document: vscode.TextDocument,
+    position: vscode.Position
+  ): vscode.CompletionItem[] {
+    const text = document.getText();
+    const extraOutline =
+      document.uri.scheme === "file"
+        ? collectIncludedXapOutline(document.uri.fsPath, text)
+        : [];
+    return getXapCompletions(
+      text,
+      position.line,
+      position.character,
+      extraOutline
+    ).map((spec) => toVscodeCompletionItem(spec, position.line));
+  }
+}
+
+export class XasmCompletionProvider implements vscode.CompletionItemProvider {
+  provideCompletionItems(
+    document: vscode.TextDocument,
+    position: vscode.Position
+  ): vscode.CompletionItem[] {
+    return getXasmCompletions(
+      document.getText(),
+      position.line,
+      position.character
+    ).map((spec) => toVscodeCompletionItem(spec, position.line));
   }
 }
