@@ -1,6 +1,6 @@
 # Instruction Set
 
-The Xap VM (`xap-vm`) instruction set (`Instr`) implements **46** instructions (opcodes `0..=45`) over a 64-bit signed integer (`i64`) operand stack, per-frame locals, shared global slots, a linear byte memory, a mark-and-sweep garbage-collected heap, and OS threads with mutexes.
+The Xap VM (`xap-vm`) instruction set (`Instr`) implements **50** instructions (opcodes `0..=49`) over a 64-bit signed integer (`i64`) operand stack, per-frame locals, shared global slots, a linear byte memory, a mark-and-sweep garbage-collected heap, file I/O, and OS threads with mutexes.
 
 All binary operands in `.xvm` files are encoded **little-endian**. Binary arithmetic and comparison operators pop `b` (top of stack) first, then `a` (below top), and push `a <op> b`.
 
@@ -73,6 +73,15 @@ All binary operands in `.xvm` files are encoded **little-endian**. Binary arithm
 | `37` (`0x25`) | [HLen](./InstructionSet/HLen.md) | `hlen` | — | `handle -> len` |
 | `38` (`0x26`) | [GcCollect](./InstructionSet/GcCollect.md) | `gccollect` | — | `-> freed` |
 | `39` (`0x27`) | [GcLive](./InstructionSet/GcLive.md) | `gclive` | — | `-> count` |
+| `46` (`0x2e`) | [HPrintS](./InstructionSet/HPrintS.md) | `hprints` | — | `handle offset len ->` |
+| `47` (`0x2f`) | [HFromData](./InstructionSet/HFromData.md) | `hfromdata` | — | `addr len -> handle` |
+
+## File I/O
+
+| Opcode | Instruction | Mnemonic | Operands | Stack Effect |
+|---:|---|---|---|---|
+| `48` (`0x30`) | [FileRead](./InstructionSet/FileRead.md) | `fileread` | — | `path_handle -> data_handle \| 0` |
+| `49` (`0x31`) | [FileWrite](./InstructionSet/FileWrite.md) | `filewrite` | — | `path_handle data_handle -> ok` |
 
 ## Threading & Synchronization
 
