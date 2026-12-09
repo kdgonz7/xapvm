@@ -1,0 +1,115 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Xap",
+  "scopeName": "source.xap",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#macro" },
+    { "include": "#string" },
+    { "include": "#fn-decl" },
+    { "include": "#let-decl" },
+    { "include": "#keywords" },
+    { "include": "#booleans" },
+    { "include": "#builtins-namespaced" },
+    { "include": "#builtins-standalone" },
+    { "include": "#function-call" },
+    { "include": "#number" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-slash.xap",
+      "match": "//.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.xap",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.xap",
+          "match": "\\\\([ntr\\\\\"0]|x[0-9A-Fa-f]{2})"
+        }
+      ]
+    },
+    "macro": {
+      "name": "meta.attribute.xap",
+      "begin": "(#\\[)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.attribute.xap" }
+      },
+      "end": "(\\])",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.attribute.xap" }
+      },
+      "patterns": [
+        {
+          "match": "^\\s*([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "entity.name.function.macro.xap" }
+          }
+        },
+        {
+          "match": "\\b(include|const|entry|target|memory|stack|feature|trace|deprecated)\\b",
+          "name": "entity.name.function.macro.xap"
+        },
+        { "include": "#string" },
+        { "include": "#booleans" },
+        { "include": "#number" },
+        { "include": "#operators" }
+      ]
+    },
+    "fn-decl": {
+      "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.function.xap" },
+        "2": { "name": "entity.name.function.xap" }
+      }
+    },
+    "let-decl": {
+      "match": "\\b(let)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.variable.xap" },
+        "2": { "name": "variable.other.xap" }
+      }
+    },
+    "keywords": {
+      "name": "keyword.control.xap",
+      "match": "\\b(fn|let|if|else|while|return)\\b"
+    },
+    "booleans": {
+      "name": "constant.language.boolean.xap",
+      "match": "\\b(true|false)\\b"
+    },
+    "builtins-namespaced": {
+      "match": "\\b(gc|fs|thread|mutex)\\.(alloc|free|read8|write8|read|write|len|collect|live|str|prints|print|spawn|join|yield|new|lock|unlock)\\b",
+      "captures": {
+        "1": { "name": "support.class.builtin.xap" },
+        "2": { "name": "support.function.builtin.xap" }
+      }
+    },
+    "builtins-standalone": {
+      "name": "support.function.builtin.xap",
+      "match": "\\b(println|print|assert|max|min)(?=\\s*\\()"
+    },
+    "function-call": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+      "captures": {
+        "1": { "name": "entity.name.function.call.xap" }
+      }
+    },
+    "number": {
+      "name": "constant.numeric.integer.xap",
+      "match": "\\b[0-9][0-9_]*\\b"
+    },
+    "operators": {
+      "name": "keyword.operator.xap",
+      "match": "==|!=|<=|>=|&&|\\|\\||[=<>+\\-*/%!]"
+    },
+    "punctuation": {
+      "name": "punctuation.separator.xap",
+      "match": "[(){},.;]"
+    }
+  }
+}

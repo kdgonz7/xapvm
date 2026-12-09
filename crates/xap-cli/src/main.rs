@@ -16,7 +16,8 @@ fn print_usage() {
          \x20 xapvm run <file.xap|.xasm|.xvm>\n\
          \x20 xapvm build <file.xap> -o <out> [--target xvm|xasm]\n\
          \x20 xapvm asm <file.xasm> -o <out.xvm>\n\
-         \x20 xapvm disasm <file.xvm|.xasm>"
+         \x20 xapvm disasm <file.xvm|.xasm>\n\
+         \x20 xapvm check <file.xap|.xasm>"
     );
 }
 
@@ -151,6 +152,36 @@ fn run_cli() -> Result<(), Box<dyn Error>> {
                 }
             };
             print!("{}", disasm::disassemble(&program));
+        }
+        "check" => {
+            if args.len() != 2 {
+                print_usage();
+                return Err("`check` expects <file.xap|.xasm>".into());
+            }
+            let path = Path::new(&args[1]);
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+            match ext {
+                "xap" => {
+                    let compiled = Compiler::new().compile_file(&args[1])?;
+                    for w in &compiled.warnings {
+                        eprintln!("warning: {w}");
+                    }
+                    if let Some(t) = compiled.config.target.as_deref() {
+                        validate_target(t)?;
+                    }
+                    XvmBackend.generate(&compiled.module)?;
+                }
+                "xasm" => {
+                    let src = fs::read_to_string(path)?;
+                    asm::assemble(&src)?;
+                }
+                other => {
+                    return Err(format!(
+                        "unsupported file extension `.{other}` (expected .xap or .xasm)"
+                    )
+                    .into());
+                }
+            }
         }
         other => {
             print_usage();

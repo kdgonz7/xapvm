@@ -1,0 +1,57 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "XASM",
+  "scopeName": "source.xasm",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#section-directive" },
+    { "include": "#config-directive" },
+    { "include": "#label-def" },
+    { "include": "#mnemonic" },
+    { "include": "#number" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.semicolon.xasm",
+      "match": ";.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.xasm",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.xasm",
+          "match": "\\\\([ntr\\\\\"0]|x[0-9A-Fa-f]{2})"
+        }
+      ]
+    },
+    "section-directive": {
+      "match": "^\\s*(\\.(?:data|code))\\b",
+      "captures": {
+        "1": { "name": "keyword.control.directive.section.xasm" }
+      }
+    },
+    "config-directive": {
+      "match": "^\\s*(\\.(?:entry|memory|stack))\\b",
+      "captures": {
+        "1": { "name": "keyword.control.directive.xasm" }
+      }
+    },
+    "label-def": {
+      "match": "^\\s*([A-Za-z_.][A-Za-z0-9_.]*):",
+      "captures": {
+        "1": { "name": "entity.name.label.xasm" }
+      }
+    },
+    "mnemonic": {
+      "name": "keyword.mnemonic.xasm",
+      "match": "(?i)\\b(halt|pushs|push|pop|dup|swap|add|sub|mul|div|mod|eq|lt|gt|not|jmp|jz|jnz|call|ret|loadg|loadr|load|storeg|storer|store|ld8|st8|prints|print|refl|refg|alloc|free|hload8|hstore8|hload64|hstore64|hlen|gccollect|gclive|spawn|join|yield|mutexnew|mutexlock|mutexunlock|hprints|hfromdata|fileread|filewrite)\\b"
+    },
+    "number": {
+      "name": "constant.numeric.integer.xasm",
+      "match": "(?<![A-Za-z0-9_.])-?[0-9]+\\b"
+    }
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "name": "xap-lang",
+  "displayName": "Xap & XASM Language Support",
+  "description": "Syntax highlighting, semantic tokens, document outline, and compile diagnostics for the Xap programming language and XASM assembly.",
+  "version": "0.1.0",
+  "publisher": "xapvm",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:xap",
+    "onLanguage:xasm"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "xap",
+        "aliases": [
+          "Xap",
+          "xap"
+        ],
+        "extensions": [
+          ".xap"
+        ],
+        "configuration": "./language-configuration.xap.json"
+      },
+      {
+        "id": "xasm",
+        "aliases": [
+          "XASM",
+          "xasm",
+          "Xap Assembly"
+        ],
+        "extensions": [
+          ".xasm"
+        ],
+        "configuration": "./language-configuration.xasm.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "xap",
+        "scopeName": "source.xap",
+        "path": "./syntaxes/xap.tmLanguage.json"
+      },
+      {
+        "language": "xasm",
+        "scopeName": "source.xasm",
+        "path": "./syntaxes/xasm.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "xap.checkFile",
+        "title": "Xap: Check Current File"
+      }
+    ],
+    "configuration": {
+      "title": "Xap",
+      "properties": {
+        "xap.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the `xapvm` executable. Leave empty to auto-detect workspace build binaries or run via Cargo."
+        },
+        "xap.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `xapvm check` whenever a `.xap` or `.xasm` file is saved."
+        },
+        "xap.checkOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `xapvm check` when a `.xap` or `.xasm` file is opened."
+        }
+      }
+    },
+    "semanticTokenScopes": [
+      {
+        "language": "xap",
+        "scopes": {
+          "macro": [
+            "entity.name.function.macro.xap",
+            "meta.attribute.xap"
+          ],
+          "namespace.defaultLibrary": [
+            "support.class.builtin.xap",
+            "entity.name.namespace"
+          ],
+          "function.defaultLibrary": [
+            "support.function.builtin.xap"
+          ],
+          "variable.readonly": [
+            "variable.other.constant.xap"
+          ]
+        }
+      },
+      {
+        "language": "xasm",
+        "scopes": {
+          "namespace": [
+            "keyword.control.directive.section.xasm"
+          ],
+          "macro": [
+            "keyword.control.directive.xasm"
+          ],
+          "function": [
+            "entity.name.function.xasm"
+          ],
+          "property": [
+            "entity.name.label.xasm"
+          ],
+          "variable.readonly": [
+            "variable.other.constant.data.xasm"
+          ]
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "tsc -p ./ && node --test out/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

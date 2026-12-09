@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use xapvm::asm;
 use xapvm::backend::{Backend, XasmBackend, XvmBackend};
@@ -116,5 +117,65 @@ fn xap_programs() {
     assert_eq!(
         ini_out,
         "app = xapvm\n\n[server]\nhost = 127.0.0.1\nport = 9090\nworkers = 4\n\n[database]\nuser = admin\n\n[cache]\nttl = 60\ngc live after cleanup: 0\n"
+    );
+}
+
+#[test]
+fn cli_check_command_valid_and_invalid() {
+    let bin = env!("CARGO_BIN_EXE_xapvm");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+    let ok_xap = Command::new(bin)
+        .args(["check", root.join("programs/xap/gc_demo.xap").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        ok_xap.status.success(),
+        "expected valid xap check to pass, stderr: {}",
+        String::from_utf8_lossy(&ok_xap.stderr)
+    );
+
+    let ok_xasm = Command::new(bin)
+        .args([
+            "check",
+            root.join("programs/xasm/factorial.xasm").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        ok_xasm.status.success(),
+        "expected valid xasm check to pass, stderr: {}",
+        String::from_utf8_lossy(&ok_xasm.stderr)
+    );
+
+    let tmp_dir = std::env::temp_dir();
+    let bad_xap_path = tmp_dir.join(format!("xap_cli_bad_{}.xap", std::process::id()));
+    let bad_xasm_path = tmp_dir.join(format!("xap_cli_bad_{}.xasm", std::process::id()));
+
+    fs::write(&bad_xap_path, "fn main() {\n    print(missing_var);\n}\n").unwrap();
+    fs::write(&bad_xasm_path, ".code\nmain:\n    bogus_instr\n    halt\n").unwrap();
+
+    let bad_xap = Command::new(bin)
+        .args(["check", bad_xap_path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&bad_xap_path);
+    assert!(!bad_xap.status.success());
+    let bad_xap_err = String::from_utf8_lossy(&bad_xap.stderr);
+    assert!(
+        bad_xap_err.contains("error:") && bad_xap_err.contains(":2:"),
+        "unexpected xap error output: {bad_xap_err}"
+    );
+
+    let bad_xasm = Command::new(bin)
+        .args(["check", bad_xasm_path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&bad_xasm_path);
+    assert!(!bad_xasm.status.success());
+    let bad_xasm_err = String::from_utf8_lossy(&bad_xasm.stderr);
+    assert!(
+        bad_xasm_err.contains("error: line 3:"),
+        "unexpected xasm error output: {bad_xasm_err}"
     );
 }
