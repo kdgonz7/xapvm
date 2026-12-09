@@ -413,6 +413,7 @@ fn run_thread(
     if shared.program.code.is_empty() {
         return Ok(0);
     }
+
     if state.pc >= shared.program.code.len() {
         return Err(VmError::BadJump {
             pc: state.pc,
@@ -684,14 +685,18 @@ fn run_thread(
             }
             Instr::Alloc => {
                 let size = state.pop(pc)?;
+                
                 let size_usize = usize::try_from(size)
                     .map_err(|_| VmError::BadAllocSize { pc, size })?;
+                
                 shared.gc_sync.safepoint(|| state.collect_roots());
+                
                 let (handle, should_collect) = {
                     let mut heap = shared.heap.lock().unwrap();
                     let h = heap.alloc(size_usize);
                     (h, heap.should_collect())
                 };
+
                 // Push handle BEFORE auto-GC so it is rooted.
                 state.stack.push(handle);
                 if should_collect {
@@ -804,7 +809,7 @@ fn run_thread(
                         },
                     ],
                 };
-                
+
                 let join_handle = thread::spawn(move || {
                     let _guard = ThreadGuard(&child_shared.gc_sync);
                     run_thread(&child_shared, &mut child_state, true)

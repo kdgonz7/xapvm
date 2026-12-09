@@ -1,0 +1,14 @@
+.data
+stack_output: "Stack elements are identical!"
+.code
+.entry main
+main:
+    push 7
+    dup
+    eq
+    jnz stack_elements_identical
+    halt
+stack_elements_identical:
+    pushs stack_output
+    prints
+    halt

@@ -1,0 +1,14 @@
+.data
+hello_world: "Hello, world!"
+this_message: "This isn't supposed to print!"
+
+.code
+.entry main
+main:
+    pushs hello_world
+    prints
+    halt ; halt program execution, without this, the below section will execute.
+sub:
+    pushs this_message
+    prints
+    halt

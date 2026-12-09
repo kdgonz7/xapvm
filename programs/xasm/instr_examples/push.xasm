@@ -1,0 +1,23 @@
+.data
+should_print: "(7+8) == 15 is true!"
+should_not_print: "(7+8) == 15 is not true!"
+
+.code
+.entry main
+main:
+    push 7
+    push 8
+    add
+    push 15
+    eq
+        jnz push_addition_works
+        jz push_addition_fails
+    halt
+push_addition_fails:
+    pushs should_not_print
+    prints
+    halt
+push_addition_works:
+    pushs should_print
+    prints
+    halt
